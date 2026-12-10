@@ -1,5 +1,5 @@
-## Interface: 120007, 120100
-## Interface-Retail: 120007, 120100
+## Interface: 120100, 120105, 120107
+## Interface-Retail: 120100, 120105, 120107
 ## Title: PortalHub
 ## Notes: Portal buttons for M+ teleports, mage portals, hearthstones, and transmog toys.
 ## Author: BluAddons
