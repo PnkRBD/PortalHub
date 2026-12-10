@@ -222,9 +222,9 @@ function Controls.Keybind(parent, label, key, callback, width)
         SafeSetPropagateKeyboardInput(self, false)
         if k ~= "ESCAPE" then
             local m = ""
-            if IsShiftKeyDown() then m = m .. "SHIFT-" end
-            if IsControlKeyDown() then m = m .. "CTRL-" end
             if IsAltKeyDown() then m = m .. "ALT-" end
+            if IsControlKeyDown() then m = m .. "CTRL-" end
+            if IsShiftKeyDown() then m = m .. "SHIFT-" end
             state.key = m .. k
             callback(state.key)
         end
@@ -237,6 +237,13 @@ function Controls.Keybind(parent, label, key, callback, width)
         if InCombatLockdown() then return end
         state.listening = not state.listening
         listener:SetShown(state.listening)
+        UpdateDisplay()
+    end)
+
+    container:SetScript("OnHide", function()
+        if not state.listening then return end
+        state.listening = false
+        listener:Hide()
         UpdateDisplay()
     end)
 
