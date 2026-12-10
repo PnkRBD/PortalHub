@@ -6,6 +6,13 @@ local CastTracker = {}
 UI.CastTracker = CastTracker
 
 local FILL_ALPHA = 0.25
+local CAST_EVENTS = {
+    "UNIT_SPELLCAST_START",
+    "UNIT_SPELLCAST_STOP",
+    "UNIT_SPELLCAST_SUCCEEDED",
+    "UNIT_SPELLCAST_INTERRUPTED",
+    "UNIT_SPELLCAST_FAILED",
+}
 
 local pendingFrame
 local activeFrame, castStart, castEnd
@@ -30,16 +37,10 @@ local function Clear()
     pendingFrame = nil
 end
 
-function CastTracker.MarkPending(frame)
-    pendingFrame = frame
-end
-
-CastTracker.Stop = Clear
-
 local driver = CreateFrame("Frame")
 driver:Hide()
 driver:SetScript("OnUpdate", function(self)
-    if not activeFrame or not activeFrame:IsShown() then
+    if not activeFrame:IsShown() then
         Clear()
         self:Hide()
         return
@@ -49,29 +50,37 @@ driver:SetScript("OnUpdate", function(self)
 end)
 
 local events = CreateFrame("Frame")
-events:RegisterUnitEvent("UNIT_SPELLCAST_START", "player")
-events:RegisterUnitEvent("UNIT_SPELLCAST_STOP", "player")
-events:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
-events:RegisterUnitEvent("UNIT_SPELLCAST_INTERRUPTED", "player")
-events:RegisterUnitEvent("UNIT_SPELLCAST_FAILED", "player")
-events:SetScript("OnEvent", function(_, event)
-    if event == "UNIT_SPELLCAST_START" then
-        local frame = pendingFrame
-        if not frame or not frame:IsShown() then return end
-        local _, _, _, startMs, endMs = UnitCastingInfo("player")
-        if not startMs or not endMs then return end
-        Clear()
-        local fill = EnsureFill(frame)
-        local r, g, b = UI.GetAccent()
-        fill:SetColorTexture(r, g, b, FILL_ALPHA)
-        fill:SetWidth(1)
-        fill:Show()
-        activeFrame = frame
-        castStart = startMs / 1000
-        castEnd = endMs / 1000
-        driver:Show()
-    else
-        Clear()
-        driver:Hide()
+
+function CastTracker.MarkPending(frame)
+    pendingFrame = frame
+    for _, event in ipairs(CAST_EVENTS) do
+        events:RegisterUnitEvent(event, "player")
     end
+end
+
+function CastTracker.Stop()
+    Clear()
+    driver:Hide()
+    events:UnregisterAllEvents()
+end
+
+events:SetScript("OnEvent", function(_, event)
+    if event ~= "UNIT_SPELLCAST_START" then
+        CastTracker.Stop()
+        return
+    end
+    local frame = pendingFrame
+    if not frame or not frame:IsShown() then return end
+    local _, _, _, startMs, endMs = UnitCastingInfo("player")
+    if not startMs or not endMs then return end
+    Clear()
+    local fill = EnsureFill(frame)
+    local r, g, b = UI.GetAccent()
+    fill:SetColorTexture(r, g, b, FILL_ALPHA)
+    fill:SetWidth(1)
+    fill:Show()
+    activeFrame = frame
+    castStart = startMs / 1000
+    castEnd = endMs / 1000
+    driver:Show()
 end)
