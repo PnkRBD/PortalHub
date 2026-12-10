@@ -2,18 +2,21 @@ local _, PH = ...
 
 local UI = PH.UI
 local Colors = UI.Colors
+local Controls = UI.Controls
 
 local CreateFrame = CreateFrame
 local InCombatLockdown = InCombatLockdown
 local UnitFactionGroup = UnitFactionGroup
-local IsPlayerSpell = IsPlayerSpell
-local C_Spell_GetSpellCooldown = C_Spell.GetSpellCooldown
+local IsSpellKnown = C_SpellBook.IsSpellKnown
+local C_Spell_GetSpellCooldownDuration = C_Spell.GetSpellCooldownDuration
 local C_Spell_GetSpellName = C_Spell.GetSpellName
 local C_Timer_After = C_Timer.After
 local C_Timer_NewTicker = C_Timer.NewTicker
 local GetTime = GetTime
 local C_Item_GetItemCooldown = C_Item.GetItemCooldown
+local C_Item_GetItemCount = C_Item.GetItemCount
 local C_Item_GetItemInfoInstant = C_Item.GetItemInfoInstant
+local PlayerHasToy = PlayerHasToy
 local GameTooltip = GameTooltip
 local ipairs = ipairs
 local max, min, floor = math.max, math.min, math.floor
@@ -43,7 +46,7 @@ function PH.SelectSpellID(entry)
     if entry.spellIDs then
         local fallback
         for _, id in ipairs(entry.spellIDs) do
-            if IsPlayerSpell(id) then return id end
+            if IsSpellKnown(id) then return id end
             if not fallback and C_Spell_GetSpellName(id) then fallback = id end
         end
         return fallback or entry.spellIDs[1]
@@ -57,7 +60,7 @@ function PH.SelectSpellID(entry)
 end
 
 function PH.IsKnown(spellID)
-    return spellID and IsPlayerSpell(spellID) or false
+    return spellID and IsSpellKnown(spellID) or false
 end
 
 function PH.SpellExists(spellID)
@@ -95,10 +98,16 @@ function PH.GetItemIcon(itemID)
     return icon or 134400
 end
 
-function PH.SafeSetAttr(frame, key, value)
-    if not InCombatLockdown() then
-        frame:SetAttribute(key, value)
-    end
+function PH.OwnKeystone()
+    local level = C_MythicPlus.GetOwnedKeystoneLevel()
+    local mapID = C_MythicPlus.GetOwnedKeystoneChallengeMapID()
+    if level and level > 0 and mapID and mapID > 0 then return level, mapID end
+end
+
+function PH.PlaceRow(row, parent, y)
+    row:ClearAllPoints()
+    row:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, y)
+    row:SetPoint("TOPRIGHT", parent, "TOPRIGHT", 0, y)
 end
 
 function PH.IsFavorite(id)
@@ -141,24 +150,25 @@ local function FormatCooldownText(start, duration)
     return format("%ds", floor(remaining))
 end
 
-local function ApplyCooldownTime(cooldownFrame, start, duration, timerText)
-    if duration > GCD_THRESHOLD then
-        cooldownFrame:SetCooldown(start, duration)
-        if timerText then timerText:SetText(FormatCooldownText(start, duration)) end
+function PH.ApplyCooldown(cooldownFrame, spellID)
+    local duration = C_Spell_GetSpellCooldownDuration(spellID, true)
+    if duration then
+        cooldownFrame:SetCooldownFromDurationObject(duration)
     else
         cooldownFrame:Clear()
-        if timerText then timerText:SetText("") end
     end
-end
-
-function PH.ApplyCooldown(cooldownFrame, spellID)
-    local info = C_Spell_GetSpellCooldown(spellID)
-    ApplyCooldownTime(cooldownFrame, info.startTime, info.duration)
 end
 
 function PH.ApplyItemCooldown(row)
     local start, duration = C_Item_GetItemCooldown(row._itemID)
-    ApplyCooldownTime(row._cooldown, start, duration, row._timerText)
+    row._onCooldown = duration > GCD_THRESHOLD
+    if row._onCooldown then
+        row._cooldown:SetCooldown(start, duration)
+        row._timerText:SetText(FormatCooldownText(start, duration))
+    else
+        row._cooldown:Clear()
+        row._timerText:SetText("")
+    end
 end
 
 function PH.SetRowAvailable(row, isAvailable)
@@ -173,7 +183,7 @@ function PH.SetRowAvailable(row, isAvailable)
         row._cooldown:Clear()
         row._timerText:SetText("")
         if row._star then row._star:Hide() end
-        PH.SafeSetAttr(row, "type", nil)
+        row:SetAttribute("type", nil)
     end
 end
 
@@ -193,14 +203,12 @@ function PH.SortFavoritesFirst(list)
 end
 
 function PH.LayoutRows(rows, scrollChild, scroll, updateThumb, searchQuery)
-    local isSearching = searchQuery and searchQuery ~= ""
+    local isSearching = searchQuery ~= ""
     local y = 0
     for _, row in ipairs(rows) do
         local match = not isSearching or row._name:lower():find(searchQuery, 1, true)
         if match then
-            row:ClearAllPoints()
-            row:SetPoint("TOPLEFT", scrollChild, "TOPLEFT", 0, y)
-            row:SetPoint("TOPRIGHT", scrollChild, "TOPRIGHT", 0, y)
+            PH.PlaceRow(row, scrollChild, y)
             row:Show()
             y = y - ROW_SPACING
         else
@@ -215,6 +223,7 @@ end
 function PH.SetupRowBase(parent)
     local row = CreateFrame("Button", nil, parent, "SecureActionButtonTemplate")
     row:SetHeight(ROW_HEIGHT)
+    row:SetAttribute("useOnKeyDown", true)
 
     local hoverBg = row:CreateTexture(nil, "BACKGROUND")
     hoverBg:SetAllPoints()
@@ -382,12 +391,21 @@ local function GetScoreColor(score)
     if color then return color.r, color.g, color.b end
 end
 
+local function KeystoneCardOnLeave(self)
+    self:SetBackdropBorderColor(unpack(Colors.border.dark))
+    self._hoverBg:SetColorTexture(1, 1, 1, 0)
+    GameTooltip:Hide()
+end
+
 function PH.CreateKeystoneCard(parent)
     local card = CreateFrame("Button", nil, parent, "SecureActionButtonTemplate, BackdropTemplate")
     card:SetHeight(PH.KEYSTONE_CARD_HEIGHT)
     card:SetBackdrop(UI.BACKDROP)
     card:SetBackdropColor(unpack(Colors.bg.light))
     card:SetBackdropBorderColor(unpack(Colors.border.dark))
+    card:SetAttribute("useOnKeyDown", true)
+    card:SetAttribute("unit1", "player")
+    card:SetScript("OnLeave", KeystoneCardOnLeave)
 
     local hoverBg = card:CreateTexture(nil, "BORDER")
     hoverBg:SetPoint("TOPLEFT", 1, -1)
@@ -461,7 +479,7 @@ function PH.CreateKeystoneCard(parent)
 end
 
 function PH.PopulateKeystoneCard(card, info)
-    local hasPortal = (info.portalSpellID and IsPlayerSpell(info.portalSpellID)) or false
+    local hasPortal = PH.IsKnown(info.portalSpellID)
     card._info = info
     card._hasPortal = hasPortal
 
@@ -519,7 +537,8 @@ function PH.PopulateKeystoneCard(card, info)
         card._ratingText:SetTextColor(unpack(Colors.text.disabled))
     end
 
-    return hasPortal
+    card:SetAttribute("type1", hasPortal and "spell" or nil)
+    card:SetAttribute("spell1", hasPortal and info.portalSpellID or nil)
 end
 
 local FLASH_DURATION = 0.35
@@ -585,7 +604,6 @@ function PH.CreateScrollArea(parent)
     thumb:SetBackdropColor(1, 1, 1, 0.15)
     thumb:SetPoint("TOP", track, "TOP", 0, 0)
     thumb:EnableMouse(true)
-    thumb:SetMovable(true)
 
     thumb:SetScript("OnEnter", function(self) self:SetBackdropColor(1, 1, 1, 0.3) end)
     thumb:SetScript("OnLeave", function(self)
@@ -622,6 +640,11 @@ function PH.CreateScrollArea(parent)
         else
             self:SetBackdropColor(1, 1, 1, 0.15)
         end
+    end)
+
+    thumb:SetScript("OnHide", function(self)
+        self:SetScript("OnUpdate", nil)
+        self:SetBackdropColor(1, 1, 1, 0.15)
     end)
 
     scroll:SetScript("OnMouseWheel", function(self, delta)
@@ -670,13 +693,14 @@ end
 
 function PH.Throttle(delay, fn)
     local pending = false
+    local function Run()
+        pending = false
+        fn()
+    end
     return function()
         if pending then return end
         pending = true
-        C_Timer_After(delay, function()
-            pending = false
-            fn()
-        end)
+        C_Timer_After(delay, Run)
     end
 end
 
@@ -685,7 +709,7 @@ local spellRows = {}
 local function RefreshSpellCooldowns()
     for i = 1, #spellRows do
         local row = spellRows[i]
-        if row:IsShown() and row._spellID then
+        if row._spellID and row:IsVisible() then
             PH.ApplyCooldown(row._cooldown, row._spellID)
         end
     end
@@ -716,7 +740,7 @@ local itemRows = {}
 local function RefreshItemCooldowns()
     for i = 1, #itemRows do
         local row = itemRows[i]
-        if row:IsShown() and row._itemID then
+        if row._itemID and row:IsVisible() then
             PH.ApplyItemCooldown(row)
         end
     end
@@ -735,12 +759,21 @@ function PH.UnregisterItemCooldownRows(pool)
     RemoveFromList(itemRows, pool)
 end
 
+local function TickItemCooldowns()
+    for i = 1, #itemRows do
+        local row = itemRows[i]
+        if row._itemID and row._onCooldown and row:IsVisible() then
+            PH.ApplyItemCooldown(row)
+        end
+    end
+end
+
 local itemTicker
 
 function PH.StartItemTracking()
     itemTickFrame:RegisterEvent("BAG_UPDATE_COOLDOWN")
     itemTickFrame:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
-    itemTicker = itemTicker or C_Timer_NewTicker(1, RefreshItemCooldowns)
+    itemTicker = itemTicker or C_Timer_NewTicker(1, TickItemCooldowns)
     RefreshItemCooldowns()
 end
 
@@ -828,13 +861,12 @@ function PH.SetupToyRemoveButton(row, toyID, store, refreshFn)
 end
 
 function PH.BuildToyAddOverlay(parent, store, refreshFn)
-    local Controls = UI.Controls
-
     local overlay = CreateFrame("Frame", nil, parent, "BackdropTemplate")
     overlay:SetAllPoints()
     overlay:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8" })
     overlay:SetBackdropColor(0.02, 0.02, 0.02, 1)
     overlay:SetFrameLevel(parent:GetFrameLevel() + 50)
+    overlay:EnableMouse(true)
     overlay:Hide()
 
     local hint = overlay:CreateFontString(nil, "OVERLAY")
@@ -998,9 +1030,7 @@ function PH.BuildToyAddOverlay(parent, store, refreshFn)
             row._toyID = toy.id
             row._listed = toy.listed
             row._addLabel:SetText(toy.listed and "|cff666666Listed|r" or "|cff00cc00Add|r")
-            row:ClearAllPoints()
-            row:SetPoint("TOPLEFT", resultChild, "TOPLEFT", 0, y)
-            row:SetPoint("TOPRIGHT", resultChild, "TOPRIGHT", 0, y)
+            PH.PlaceRow(row, resultChild, y)
             row:SetScript("OnClick", function()
                 if toy.listed then return end
                 store[toy.id] = { id = toy.id, name = toy.name }
@@ -1032,4 +1062,111 @@ function PH.BuildToyAddOverlay(parent, store, refreshFn)
     end)
 
     return overlay
+end
+
+function PH.BuildToyTab(tab, parent, opts)
+    local store = PortalHubDB[opts.store]
+    local currentSearch = ""
+    local activeRows = {}
+    local Refresh
+
+    local scrollArea = CreateFrame("Frame", nil, parent)
+    scrollArea:SetPoint("TOPLEFT", 0, -46)
+    scrollArea:SetPoint("BOTTOMRIGHT", 0, 0)
+
+    local scroll, scrollChild, updateThumb = PH.CreateScrollArea(scrollArea)
+
+    local pool = PH.CreateRowPool(scrollChild, function(rowParent)
+        local row = PH.SetupItemRow(rowParent)
+        PH.BindHoverScripts(row)
+        row:RegisterForClicks("LeftButtonDown")
+        row:SetScript("PostClick", function(self)
+            if not self._owned then return end
+            PH.FlashRow(self)
+            PH.RecordUse(self._entryID, self._name, self._entryType, opts.key)
+            self._label:SetText(self._name)
+        end)
+        return row
+    end)
+
+    local function Layout()
+        PH.LayoutRows(activeRows, scrollChild, scroll, updateThumb, currentSearch:lower())
+    end
+
+    local function AddRow(id, name, kind, owned, custom)
+        local row = pool.Acquire()
+        row._iconTex:SetTexture(PH.GetItemIcon(id))
+        row._label:SetText(owned and PH.LabelText(id, name) or name)
+        row._name = name
+        row._entryID = id
+        row._entryType = kind
+        row._owned = owned
+        row._tooltipKind = kind
+        row._tooltipID = id
+        if row._removeBtn then row._removeBtn:Hide() end
+
+        if owned then
+            PH.SetRowAvailable(row, true)
+            row:SetAttribute("type", kind)
+            row:SetAttribute(kind, kind == "toy" and id or name)
+            row._itemID = id
+            PH.ApplyItemCooldown(row)
+            PH.SetupFavButton(row, id, Refresh)
+            if custom then PH.SetupToyRemoveButton(row, id, store, Refresh) end
+        else
+            PH.SetRowAvailable(row, false)
+            row._itemID = nil
+        end
+
+        activeRows[#activeRows + 1] = row
+    end
+
+    Refresh = function()
+        if InCombatLockdown() then return end
+        pool.ReleaseAll()
+        PH.UnregisterItemCooldownRows(pool.pool)
+        wipe(activeRows)
+
+        local showUnowned = PortalHubDB.showUnowned
+        local listed = {}
+        for _, item in ipairs(opts.items) do
+            local owned = C_Item_GetItemCount(item.id) > 0
+            if showUnowned or owned then AddRow(item.id, item.name, "item", owned) end
+        end
+        for _, toy in ipairs(opts.toys) do
+            listed[toy.id] = true
+            local owned = PlayerHasToy(toy.id)
+            if showUnowned or owned then AddRow(toy.id, toy.name, "toy", owned) end
+        end
+        for id, toy in pairs(store) do
+            if not listed[id] then
+                local owned = PlayerHasToy(id)
+                if showUnowned or owned then AddRow(id, toy.name, "toy", owned, true) end
+            end
+        end
+
+        PH.SortFavoritesFirst(activeRows)
+        Layout()
+        PH.RegisterItemCooldownRows(activeRows)
+    end
+
+    local searchBox = Controls.SearchBox(parent, opts.searchText, function(text)
+        currentSearch = text
+        Layout()
+    end, 210)
+    searchBox:SetPoint("TOPLEFT", 0, 0)
+
+    local overlay
+    local addButton = PH.CreateAddToyButton(parent, opts.addText, function()
+        if not overlay then overlay = PH.BuildToyAddOverlay(parent, store, Refresh) end
+        if overlay:IsShown() then
+            overlay:Hide()
+            Refresh()
+        else
+            overlay:Show()
+        end
+    end)
+    addButton:SetPoint("LEFT", searchBox, "RIGHT", 8, 0)
+
+    tab.Refresh = Refresh
 end

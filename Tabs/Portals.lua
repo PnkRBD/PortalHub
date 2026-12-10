@@ -65,7 +65,7 @@ function PH.PortalsTab.Build(parent)
         local seen = {}
         for _, expName in ipairs(data.expansionOrder) do
             for _, entry in ipairs(data.expansions[expName]) do
-                local key = PH.SelectSpellID(entry) or entry.name
+                local key = PH.SelectSpellID(entry)
                 if not seen[key] and PH.EntryAvailable(entry)
                     and entry.name:lower():find(query, 1, true) then
                     seen[key] = true
@@ -107,9 +107,9 @@ function PH.PortalsTab.Build(parent)
             if learned then
                 PH.SetRowAvailable(row, true)
                 row._spellID = spellID
-                PH.SafeSetAttr(row, "type", "spell")
-                PH.SafeSetAttr(row, "unit", "player")
-                PH.SafeSetAttr(row, "spell", spellID)
+                row:SetAttribute("type", "spell")
+                row:SetAttribute("unit", "player")
+                row:SetAttribute("spell", spellID)
                 PH.ApplyCooldown(row._cooldown, spellID)
                 PH.TrackRow(row)
                 PH.SetupFavButton(row, spellID, Refresh)
@@ -118,9 +118,7 @@ function PH.PortalsTab.Build(parent)
                 row._spellID = nil
             end
 
-            row:ClearAllPoints()
-            row:SetPoint("TOPLEFT", scrollChild, "TOPLEFT", 0, y)
-            row:SetPoint("TOPRIGHT", scrollChild, "TOPRIGHT", 0, y)
+            PH.PlaceRow(row, scrollChild, y)
             y = y - PH.ROW_SPACING
         end
 

@@ -9,7 +9,7 @@ local CreateFrame = CreateFrame
 local C_Spell_GetSpellTexture = C_Spell.GetSpellTexture
 local PlayerHasToy = PlayerHasToy
 local GetItemCount = C_Item.GetItemCount
-local IsPlayerSpell = IsPlayerSpell
+local IsSpellKnown = C_SpellBook.IsSpellKnown
 local UnitFactionGroup = UnitFactionGroup
 local InCombatLockdown = InCombatLockdown
 local unpack = unpack
@@ -26,7 +26,7 @@ local function CollectFavorites()
     for _, expName in ipairs(dungeonData.expansionOrder) do
         for _, entry in ipairs(dungeonData.expansions[expName]) do
             local spellID = PH.SelectSpellID(entry)
-            if spellID and favs[spellID] and not seen[spellID] and IsPlayerSpell(spellID) then
+            if spellID and favs[spellID] and not seen[spellID] and IsSpellKnown(spellID) then
                 seen[spellID] = true
                 results[#results + 1] = {
                     id = spellID, favKey = spellID, name = entry.name,
@@ -40,8 +40,8 @@ local function CollectFavorites()
         if not entry.faction or entry.faction == faction then
             local favID = entry.portalID or entry.teleportID
             if favs[favID] then
-                local castID = (entry.portalID and IsPlayerSpell(entry.portalID) and entry.portalID)
-                    or (entry.teleportID and IsPlayerSpell(entry.teleportID) and entry.teleportID)
+                local castID = (entry.portalID and IsSpellKnown(entry.portalID) and entry.portalID)
+                    or (entry.teleportID and IsSpellKnown(entry.teleportID) and entry.teleportID)
                 if castID then
                     results[#results + 1] = {
                         id = castID, favKey = favID, name = entry.name,
@@ -61,41 +61,18 @@ local function CollectFavorites()
         end
     end
 
-    for _, toy in ipairs(PH.HearthToys) do
-        if favs[toy.id] and PlayerHasToy(toy.id) then
-            results[#results + 1] = {
-                id = toy.id, favKey = toy.id, name = toy.name,
-                action = "toy", tab = "hearths",
-            }
+    local listed = {}
+    local function AddToy(id, name, tab)
+        if favs[id] and not listed[id] and PlayerHasToy(id) then
+            listed[id] = true
+            results[#results + 1] = { id = id, favKey = id, name = name, action = "toy", tab = tab }
         end
     end
 
-    for id, toy in pairs(PortalHubDB.customHearths) do
-        if favs[id] and PlayerHasToy(id) then
-            results[#results + 1] = {
-                id = id, favKey = id, name = toy.name,
-                action = "toy", tab = "hearths",
-            }
-        end
-    end
-
-    for _, toy in ipairs(PH.TransmogToys) do
-        if favs[toy.id] and PlayerHasToy(toy.id) then
-            results[#results + 1] = {
-                id = toy.id, favKey = toy.id, name = toy.name,
-                action = "toy", tab = "transmog",
-            }
-        end
-    end
-
-    for id, toy in pairs(PortalHubDB.customToys) do
-        if favs[id] and PlayerHasToy(id) then
-            results[#results + 1] = {
-                id = id, favKey = id, name = toy.name,
-                action = "toy", tab = "transmog",
-            }
-        end
-    end
+    for _, toy in ipairs(PH.HearthToys) do AddToy(toy.id, toy.name, "hearths") end
+    for id, toy in pairs(PortalHubDB.customHearths) do AddToy(id, toy.name, "hearths") end
+    for _, toy in ipairs(PH.TransmogToys) do AddToy(toy.id, toy.name, "transmog") end
+    for id, toy in pairs(PortalHubDB.customToys) do AddToy(id, toy.name, "transmog") end
 
     return results
 end
@@ -107,7 +84,7 @@ local function CollectRecents()
         if not favs[entry.id] then
             local available
             if entry.action == "spell" then
-                available = IsPlayerSpell(entry.id)
+                available = IsSpellKnown(entry.id)
             elseif entry.action == "toy" then
                 available = PlayerHasToy(entry.id)
             else
@@ -163,20 +140,6 @@ function PH.FavoritesTab.Build(parent)
 
         PH.BindHoverScripts(row)
         row:RegisterForClicks("LeftButtonDown")
-        row:SetScript("PreClick", function(self)
-            local action = self._action
-            if action == "spell" then
-                PH.SafeSetAttr(self, "type", "spell")
-                PH.SafeSetAttr(self, "unit", "player")
-                PH.SafeSetAttr(self, "spell", self._entryID)
-            elseif action == "toy" then
-                PH.SafeSetAttr(self, "type", "toy")
-                PH.SafeSetAttr(self, "toy", self._entryID)
-            elseif action == "item" then
-                PH.SafeSetAttr(self, "type", "item")
-                PH.SafeSetAttr(self, "item", self._name)
-            end
-        end)
         row:SetScript("PostClick", function(self)
             if not self._action then return end
             PH.FlashRow(self)
@@ -204,7 +167,7 @@ function PH.FavoritesTab.Build(parent)
         row._tabHint:SetText("")
         row._action = nil
         row._tooltipKind = nil
-        PH.SafeSetAttr(row, "type", nil)
+        row:SetAttribute("type", nil)
         row._hoverBg:SetColorTexture(1, 1, 1, 0)
     end
 
@@ -225,6 +188,16 @@ function PH.FavoritesTab.Build(parent)
         row._tabName = entry.tab
         row._tooltipKind = entry.action
         row._tooltipID = entry.id
+
+        row:SetAttribute("type", entry.action)
+        if entry.action == "spell" then
+            row:SetAttribute("unit", "player")
+            row:SetAttribute("spell", entry.id)
+        elseif entry.action == "toy" then
+            row:SetAttribute("toy", entry.id)
+        else
+            row:SetAttribute("item", entry.name)
+        end
     end
 
     local function AddUnfavButton(row, favKey, refreshFn)
@@ -263,12 +236,6 @@ function PH.FavoritesTab.Build(parent)
     emptyText:SetJustifyH("CENTER")
     emptyText:Hide()
 
-    local function PlaceRow(row, y)
-        row:ClearAllPoints()
-        row:SetPoint("TOPLEFT", scrollChild, "TOPLEFT", 0, y)
-        row:SetPoint("TOPRIGHT", scrollChild, "TOPRIGHT", 0, y)
-    end
-
     local function Refresh()
         if InCombatLockdown() then return end
         pool.ReleaseAll()
@@ -281,14 +248,14 @@ function PH.FavoritesTab.Build(parent)
         if #favorites > 0 then
             local header = AcquireRow()
             SetupAsHeader(header, "|cffFFD700Favorites|r")
-            PlaceRow(header, y)
+            PH.PlaceRow(header, scrollChild, y)
             y = y - 30
 
             for _, entry in ipairs(favorites) do
                 local row = AcquireRow()
                 SetupAsEntry(row, entry)
                 AddUnfavButton(row, entry.favKey, Refresh)
-                PlaceRow(row, y)
+                PH.PlaceRow(row, scrollChild, y)
                 y = y - PH.ROW_SPACING
             end
         end
@@ -297,13 +264,13 @@ function PH.FavoritesTab.Build(parent)
             y = y - 8
             local header = AcquireRow()
             SetupAsHeader(header, "|cffAAAAAARecently Used|r")
-            PlaceRow(header, y)
+            PH.PlaceRow(header, scrollChild, y)
             y = y - 30
 
             for _, entry in ipairs(recents) do
                 local row = AcquireRow()
                 SetupAsEntry(row, entry)
-                PlaceRow(row, y)
+                PH.PlaceRow(row, scrollChild, y)
                 y = y - PH.ROW_SPACING
             end
         end

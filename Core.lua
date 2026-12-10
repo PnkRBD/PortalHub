@@ -20,12 +20,15 @@ local GameTooltip = GameTooltip
 local IsInGroup = IsInGroup
 local IsInRaid = IsInRaid
 local GetNumGroupMembers = GetNumGroupMembers
-local SendChatMessage = SendChatMessage
+local SendChatMessage = C_ChatInfo.SendChatMessage
+local InChatMessagingLockdown = C_ChatInfo.InChatMessagingLockdown
 local ipairs = ipairs
 local pairs = pairs
 local format = string.format
 
 local HOUSING_SPELL_ID = 1233637
+local IS_MAGE = select(2, UnitClass("player")) == "MAGE"
+local KEYS_CHAT_TYPES = { PARTY = true, RAID = true, INSTANCE_CHAT = true }
 local PANEL_WIDTH = 500
 local PANEL_HEIGHT = 620
 local FADE_DURATION = 0.12
@@ -89,10 +92,6 @@ local function BuildHouseButton(parent, title)
         border:SetBackdropBorderColor(0, 0, 0, 0)
         GameTooltip:Hide()
     end)
-    button:SetScript("PostClick", function(self)
-        if self:GetAttribute("type") ~= "teleporthome" then return end
-        PH.RecordUse(HOUSING_SPELL_ID, "Teleport Home", "spell", "housing")
-    end)
 
     local pendingHouse
     local combatWatcher = CreateFrame("Frame")
@@ -119,7 +118,7 @@ local function BuildHouseButton(parent, title)
     end)
 
     local function OnHouses(houses)
-        local house = houses and houses[1]
+        local house = houses[1]
         if InCombatLockdown() then
             pendingHouse = house
             combatWatcher:RegisterEvent("PLAYER_REGEN_ENABLED")
@@ -133,19 +132,19 @@ local function BuildHouseButton(parent, title)
 end
 
 local function BuildTabDefs()
-    local _, playerClass = UnitClass("player")
     local defs = {
         { key = "Portals", label = "Portals", module = PH.PortalsTab },
     }
-    if playerClass == "MAGE" then
+    if IS_MAGE then
         defs[#defs + 1] = { key = "Mage", label = "Mage", module = PH.MageTab }
     end
     defs[#defs + 1] = { key = "Hearths", label = "Hearths", module = PH.HearthsTab }
     defs[#defs + 1] = {
-        key = "Group", label = "M+", module = PH.GroupTab,
-        onShow = function() PH.GroupTab.RequestKeystones() end,
+        key = "Group", label = "M+", toggleLabel = "M+ (party & alt keys)", module = PH.GroupTab,
+        onShow = PH.GroupTab.RequestKeystones,
+        onToggle = PH.AltsTab.SyncCapture,
     }
-    defs[#defs + 1] = { key = "Transmog",  label = "Transmog",  module = PH.TransmogTab }
+    defs[#defs + 1] = { key = "Transmog",  label = "Transmog",  toggleLabel = "Transmog toys", module = PH.TransmogTab }
     defs[#defs + 1] = { key = "Favorites", label = "Favorites", module = PH.FavoritesTab }
     defs[#defs + 1] = { key = "Settings",  label = "Settings",  module = PH.SettingsTab, pinned = true }
     return defs
@@ -195,6 +194,7 @@ local function BuildPanel()
     versionText:SetTextColor(unpack(Colors.text.muted))
 
     local tabDefs = BuildTabDefs()
+    PH.tabDefs = tabDefs
     local tabsByKey = {}
     for _, def in ipairs(tabDefs) do
         local tabPanel = CreateFrame("Frame", nil, content)
@@ -275,8 +275,37 @@ local function BuildPanel()
 
     tinsert(UISpecialFrames, "PortalHub_MainFrame")
 
-    panel:SetScript("OnHide", function()
+    local RefreshCurrentTab = PH.Throttle(0.5, function()
+        if not isShown then return end
+        local module = tabsByKey[selectedKey].def.module
+        if module.Refresh then module.Refresh() end
+    end)
+
+    local watcher = CreateFrame("Frame")
+    watcher:SetScript("OnEvent", function(self, event)
+        if event == "PLAYER_REGEN_DISABLED" then
+            self:UnregisterEvent(event)
+            fadeFrame:SetScript("OnUpdate", nil)
+            panel:Hide()
+        else
+            RefreshCurrentTab()
+        end
+    end)
+
+    panel:HookScript("OnShow", function()
+        isShown = true
+        watcher:RegisterEvent("PLAYER_REGEN_DISABLED")
+        watcher:RegisterEvent("SPELLS_CHANGED")
+        watcher:RegisterEvent("TOYS_UPDATED")
+        PH.StartTracking()
+        PH.StartItemTracking()
+    end)
+
+    panel:SetScript("OnHide", function(self)
         isShown = false
+        watcher:UnregisterEvent("SPELLS_CHANGED")
+        watcher:UnregisterEvent("TOYS_UPDATED")
+        if not self:IsShown() then watcher:UnregisterEvent("PLAYER_REGEN_DISABLED") end
         PH.StopTracking()
         PH.StopItemTracking()
         UI.CastTracker.Stop()
@@ -291,16 +320,6 @@ function PH.Show()
     end
     BuildPanel()
     isShown = true
-    if PH._spellsDirty then
-        PH._spellsDirty = false
-        PH.RefreshSpellTabs()
-    end
-    if PH._toysDirty then
-        PH._toysDirty = false
-        PH.RefreshToyTabs()
-    end
-    PH.StartTracking()
-    PH.StartItemTracking()
     AnimatePanel(true)
 end
 
@@ -316,8 +335,9 @@ end
 
 function PH.PrintKeys()
     local inGroup = IsInGroup()
+    local toParty = inGroup and not InChatMessagingLockdown()
     local function out(msg)
-        if inGroup then
+        if toParty then
             SendChatMessage(msg, "PARTY")
         else
             print(msg)
@@ -327,9 +347,8 @@ function PH.PrintKeys()
     out("PortalHub - Party Keys:")
 
     local playerName = UnitName("player")
-    local ownedLevel = C_MythicPlus.GetOwnedKeystoneLevel()
-    local ownedMapID = C_MythicPlus.GetOwnedKeystoneChallengeMapID()
-    if ownedLevel and ownedLevel > 0 and ownedMapID then
+    local ownedLevel, ownedMapID = PH.OwnKeystone()
+    if ownedLevel then
         out(format("%s: +%d %s", playerName, ownedLevel, C_ChallengeMode.GetMapUIInfo(ownedMapID) or "?"))
     else
         out(format("%s: No key", playerName))
@@ -345,7 +364,7 @@ function PH.PrintKeys()
     end
 
     for name, data in pairs(PH._partyKeystones) do
-        if members[name] and name ~= playerName and data.level and data.level > 0 then
+        if members[name] and name ~= playerName then
             out(format("%s: +%d %s", name, data.level, data.name or "?"))
         end
     end
@@ -385,54 +404,22 @@ function PH.CheckPortalData()
     end
 end
 
-function PH.RefreshSpellTabs()
-    PH.PortalsTab.Refresh()
-    if PH.MageTab.Refresh then PH.MageTab.Refresh() end
-end
-
-function PH.RefreshToyTabs()
-    PH.HearthsTab.Refresh()
-    PH.TransmogTab.Refresh()
-end
-
-local function MakeThrottledRefresh(dirtyKey, refreshFn)
-    local pending = false
-    return function()
-        if not isShown then
-            PH[dirtyKey] = true
-            return
-        end
-        if pending then return end
-        pending = true
-        C_Timer_After(0.5, function()
-            pending = false
-            if isShown then
-                refreshFn()
-            else
-                PH[dirtyKey] = true
-            end
-        end)
-    end
-end
-
-local refreshHandlers = {
-    SPELLS_CHANGED = MakeThrottledRefresh("_spellsDirty", PH.RefreshSpellTabs),
-    TOYS_UPDATED = MakeThrottledRefresh("_toysDirty", PH.RefreshToyTabs),
-}
-
-local eventFrame = CreateFrame("Frame")
-for event in pairs(refreshHandlers) do eventFrame:RegisterEvent(event) end
-eventFrame:SetScript("OnEvent", function(_, event) refreshHandlers[event]() end)
-
 local announceFrame = CreateFrame("Frame")
-announceFrame:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
 announceFrame:SetScript("OnEvent", function(_, _, _, _, spellID)
-    if not (PortalHubDB.announce and portalSpellNames[spellID]) then return end
+    if not portalSpellNames[spellID] or InChatMessagingLockdown() then return end
     local channel = IsInRaid() and "RAID" or IsInGroup() and "PARTY"
     if channel then
         SendChatMessage("Portal: " .. portalSpellNames[spellID], channel)
     end
 end)
+
+function PH.SyncAnnounce()
+    if PortalHubDB.announce and IS_MAGE then
+        announceFrame:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
+    else
+        announceFrame:UnregisterEvent("UNIT_SPELLCAST_SUCCEEDED")
+    end
+end
 
 local toggleButton = CreateFrame("Button", "PortalHub_ToggleButton", UIParent)
 toggleButton:SetSize(1, 1)
@@ -498,13 +485,16 @@ loginFrame:SetScript("OnEvent", function(self)
         end
     end
 
+    PH.SyncAnnounce()
+    PH.AltsTab.SyncCapture()
+
     LDBIcon:Register("PortalHub", minimapBroker, PortalHubDB.minimap)
     ApplyBinding(PortalHubDB.keybind)
 
     SLASH_PORTALHUB1 = "/ph"
     SLASH_PORTALHUB2 = "/portalhub"
     SlashCmdList["PORTALHUB"] = function(msg)
-        if msg and msg:lower():match("^%s*check") then
+        if msg:lower():match("^%s*check") then
             PH.CheckPortalData()
         else
             PH.Toggle()
@@ -515,9 +505,9 @@ loginFrame:SetScript("OnEvent", function(self)
     SLASH_PORTALHUBKEYS2 = "/key"
     SlashCmdList["PORTALHUBKEYS"] = PH.PrintKeys
 
-    hooksecurefunc("SendChatMessage", function(msg)
-        if not msg then return end
-        local low = msg:lower()
+    hooksecurefunc(C_ChatInfo, "SendChatMessage", function(msg, chatType)
+        if not KEYS_CHAT_TYPES[chatType] then return end
+        local low = string.lower(msg)
         if low == "!keys" or low == "!key" then
             C_Timer_After(0, PH.PrintKeys)
         end

@@ -33,7 +33,7 @@ local function BuildPortalLookup()
         for _, entry in ipairs(data.expansions[expName]) do
             local key = entry.name:lower()
             if not portalLookup[key] and PH.EntryAvailable(entry) then
-                portalLookup[key] = PH.SelectSpellID(entry)
+                portalLookup[key] = entry
             end
         end
     end
@@ -42,10 +42,10 @@ end
 local function FindPortalSpell(dungeonName)
     if not portalLookup then BuildPortalLookup() end
     local low = dungeonName:lower()
-    if portalLookup[low] then return portalLookup[low] end
-    for portalName, spellID in pairs(portalLookup) do
+    if portalLookup[low] then return PH.SelectSpellID(portalLookup[low]) end
+    for portalName, entry in pairs(portalLookup) do
         if low:find(portalName, 1, true) or portalName:find(low, 1, true) then
-            return spellID
+            return PH.SelectSpellID(entry)
         end
     end
 end
@@ -67,16 +67,13 @@ PH._partyKeystones = partyKeystones
 
 local LKS = LibStub("LibKeystone")
 
-LKS.Register(PH, function(keyLevel, keyChallengeMapID, playerRating, sender, channel)
+LKS.Register(PH, function(keyLevel, keyChallengeMapID, _, sender, channel)
     if channel ~= "PARTY" then return end
-    local name = sender and sender:match("^([^-]+)") or sender
-    if not name then return end
-    if keyLevel and keyLevel > 0 and keyChallengeMapID and keyChallengeMapID > 0 then
+    local name = sender:match("^([^-]+)")
+    if keyLevel > 0 and keyChallengeMapID > 0 then
         partyKeystones[name] = {
             level = keyLevel,
-            mapID = keyChallengeMapID,
             name = C_ChallengeMode.GetMapUIInfo(keyChallengeMapID),
-            rating = playerRating,
         }
     else
         partyKeystones[name] = nil
@@ -86,7 +83,24 @@ LKS.Register(PH, function(keyLevel, keyChallengeMapID, playerRating, sender, cha
     end
 end)
 
-PH.GroupTab = {}
+local RequestKeystones = PH.Throttle(1, function()
+    if IsInGroup() then LKS.Request("PARTY") end
+end)
+
+local rosterFrame = CreateFrame("Frame")
+rosterFrame:RegisterEvent("GROUP_ROSTER_UPDATE")
+rosterFrame:SetScript("OnEvent", RequestKeystones)
+
+PH.GroupTab = { RequestKeystones = RequestKeystones }
+
+local VIEW_EVENTS = {
+    "GROUP_ROSTER_UPDATE",
+    "PLAYER_ROLES_ASSIGNED",
+    "ROLE_CHANGED_INFORM",
+    "UNIT_CONNECTION",
+    "PARTY_MEMBER_ENABLE",
+    "PARTY_MEMBER_DISABLE",
+}
 
 local function GetGroupUnits()
     if not IsInGroup() then return { "player" } end
@@ -118,9 +132,8 @@ local function GetMemberInfo(unit)
     info.rating = rating
 
     if UnitIsUnit(unit, "player") then
-        local ownedLevel = C_MythicPlus.GetOwnedKeystoneLevel()
-        local ownedMapID = C_MythicPlus.GetOwnedKeystoneChallengeMapID()
-        if ownedLevel and ownedMapID then
+        local ownedLevel, ownedMapID = PH.OwnKeystone()
+        if ownedLevel then
             info.keystoneName = C_ChallengeMode.GetMapUIInfo(ownedMapID)
             info.keystoneLevel = ownedLevel
         end
@@ -153,12 +166,6 @@ function PH.GroupTab.Build(parent)
 
     PH.AltsTab.Build(altsView)
 
-    local emptyLabel = partyView:CreateFontString(nil, "OVERLAY")
-    emptyLabel:SetFont(UI.Font, 13, "")
-    emptyLabel:SetPoint("CENTER", 0, 20)
-    emptyLabel:SetTextColor(unpack(Colors.text.muted))
-    emptyLabel:SetText("Join a group to see party members here.")
-
     local rioWarning = partyView:CreateFontString(nil, "OVERLAY")
     rioWarning:SetFont(UI.Font, 10, "")
     rioWarning:SetPoint("BOTTOMLEFT", 0, 2)
@@ -185,12 +192,6 @@ function PH.GroupTab.Build(parent)
         GameTooltip:Show()
     end
 
-    local function CardOnLeave(self)
-        self:SetBackdropBorderColor(unpack(Colors.border.dark))
-        self._hoverBg:SetColorTexture(1, 1, 1, 0)
-        GameTooltip:Hide()
-    end
-
     local function CardPostClick(self)
         if self._hasPortal then PH.FlashRow(self) end
     end
@@ -199,7 +200,6 @@ function PH.GroupTab.Build(parent)
         local card = PH.CreateKeystoneCard(cardParent)
         card:RegisterForClicks("LeftButtonDown")
         card:SetScript("OnEnter", CardOnEnter)
-        card:SetScript("OnLeave", CardOnLeave)
         card:SetScript("PostClick", CardPostClick)
         return card
     end
@@ -207,7 +207,7 @@ function PH.GroupTab.Build(parent)
     local cardPool = PH.CreateRowPool(scrollChild, CreateCard)
 
     local function PopulateCard(card, info)
-        local hasPortal = PH.PopulateKeystoneCard(card, info)
+        PH.PopulateKeystoneCard(card, info)
 
         local nameText = info.name
         if not info.connected then
@@ -217,15 +217,6 @@ function PH.GroupTab.Build(parent)
         end
         card._nameLabel:SetText(nameText)
         card._nameLabel:SetTextColor(info.classColor.r, info.classColor.g, info.classColor.b)
-
-        if hasPortal then
-            PH.SafeSetAttr(card, "type", "spell")
-            PH.SafeSetAttr(card, "unit", "player")
-            PH.SafeSetAttr(card, "spell", info.portalSpellID)
-        else
-            PH.SafeSetAttr(card, "type", nil)
-            PH.SafeSetAttr(card, "spell", nil)
-        end
     end
 
     local function Refresh()
@@ -249,17 +240,11 @@ function PH.GroupTab.Build(parent)
             return a.name < b.name
         end)
 
-        local hasMembers = #infos > 0
-        emptyLabel:SetShown(not hasMembers)
-        scrollArea:SetShown(hasMembers)
-
         local y = 0
         for _, info in ipairs(infos) do
             local card = cardPool.Acquire()
             PopulateCard(card, info)
-            card:ClearAllPoints()
-            card:SetPoint("TOPLEFT", scrollChild, "TOPLEFT", 0, y)
-            card:SetPoint("TOPRIGHT", scrollChild, "TOPRIGHT", 0, y)
+            PH.PlaceRow(card, scrollChild, y)
             y = y - (PH.KEYSTONE_CARD_HEIGHT + PH.KEYSTONE_CARD_GAP)
         end
 
@@ -270,21 +255,8 @@ function PH.GroupTab.Build(parent)
         if partyView:IsVisible() then Refresh() end
     end)
 
-    local RequestKeystones = PH.Throttle(1, function()
-        if IsInGroup() then LKS.Request("PARTY") end
-    end)
-
     local eventFrame = CreateFrame("Frame")
-    eventFrame:RegisterEvent("GROUP_ROSTER_UPDATE")
-    eventFrame:RegisterEvent("PLAYER_ROLES_ASSIGNED")
-    eventFrame:RegisterEvent("ROLE_CHANGED_INFORM")
-    eventFrame:RegisterEvent("UNIT_CONNECTION")
-    eventFrame:RegisterEvent("PARTY_MEMBER_ENABLE")
-    eventFrame:RegisterEvent("PARTY_MEMBER_DISABLE")
-    eventFrame:SetScript("OnEvent", function(_, event)
-        if event == "GROUP_ROSTER_UPDATE" then RequestKeystones() end
-        ThrottledRefresh()
-    end)
+    eventFrame:SetScript("OnEvent", ThrottledRefresh)
 
     local function RefreshActive()
         if altsView:IsShown() then
@@ -295,24 +267,19 @@ function PH.GroupTab.Build(parent)
     end
 
     local dropdown = Controls.Dropdown(parent, { "Party", "Alts" }, "Party", function(val)
-        if val == "Alts" then
-            partyView:Hide()
-            altsView:Show()
-        else
-            altsView:Hide()
-            partyView:Show()
-        end
+        partyView:SetShown(val == "Party")
+        altsView:SetShown(val == "Alts")
+        RefreshActive()
     end, 120)
     dropdown:SetPoint("TOPLEFT", 0, -2)
 
     partyView:SetScript("OnShow", function()
-        if not InCombatLockdown() then Refresh() end
+        for _, event in ipairs(VIEW_EVENTS) do eventFrame:RegisterEvent(event) end
     end)
-    altsView:SetScript("OnShow", function()
-        if not InCombatLockdown() then PH.AltsTab.Refresh() end
+    partyView:SetScript("OnHide", function()
+        eventFrame:UnregisterAllEvents()
     end)
 
     PH.GroupTab.Refresh = RefreshActive
     PH.GroupTab.ThrottledRefresh = ThrottledRefresh
-    PH.GroupTab.RequestKeystones = RequestKeystones
 end

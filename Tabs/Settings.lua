@@ -7,18 +7,8 @@ local LDBIcon = LibStub("LibDBIcon-1.0")
 
 local unpack = unpack
 local ipairs = ipairs
-local UnitClass = UnitClass
 
 PH.SettingsTab = {}
-
-local TAB_TOGGLES = {
-    { key = "Portals",   label = "Portals" },
-    { key = "Mage",      label = "Mage", mageOnly = true },
-    { key = "Hearths",   label = "Hearths" },
-    { key = "Group",     label = "M+ (party & alt keys)" },
-    { key = "Transmog",  label = "Transmog toys" },
-    { key = "Favorites", label = "Favorites" },
-}
 
 function PH.SettingsTab.Build(parent)
     local keybindWidget
@@ -43,13 +33,12 @@ function PH.SettingsTab.Build(parent)
 
     local announceCheck = Controls.SparkToggle(parent, "Announce mage portals to party/raid", PortalHubDB.announce, function(checked)
         PortalHubDB.announce = checked
+        PH.SyncAnnounce()
     end)
     announceCheck:SetPoint("TOPLEFT", minimapCheck, "BOTTOMLEFT", 0, -8)
 
     local unownedCheck = Controls.SparkToggle(parent, "Show unowned hearths and transmog toys", PortalHubDB.showUnowned, function(checked)
         PortalHubDB.showUnowned = checked
-        PH.HearthsTab.Refresh()
-        PH.TransmogTab.Refresh()
     end)
     unownedCheck:SetPoint("TOPLEFT", announceCheck, "BOTTOMLEFT", 0, -8)
 
@@ -59,16 +48,14 @@ function PH.SettingsTab.Build(parent)
     tabsHeader:SetTextColor(unpack(Colors.text.secondary))
     tabsHeader:SetPoint("TOPLEFT", unownedCheck, "BOTTOMLEFT", 0, -18)
 
-    local _, playerClass = UnitClass("player")
-    local isMage = playerClass == "MAGE"
-
     local anchor = tabsHeader
     local offset = -8
-    for _, def in ipairs(TAB_TOGGLES) do
-        if not def.mageOnly or isMage then
-            local check = Controls.SparkToggle(parent, def.label, not PortalHubDB.hiddenTabs[def.key], function(checked)
+    for _, def in ipairs(PH.tabDefs) do
+        if not def.pinned then
+            local check = Controls.SparkToggle(parent, def.toggleLabel or def.label, not PortalHubDB.hiddenTabs[def.key], function(checked)
                 PortalHubDB.hiddenTabs[def.key] = (not checked) or nil
                 PH.RebuildTabBar()
+                if def.onToggle then def.onToggle() end
             end)
             check:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, offset)
             anchor = check

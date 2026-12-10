@@ -30,9 +30,9 @@ local function CharKey()
     return name .. "-" .. realm, name, realm
 end
 
+local lastLevel, lastMapID
+
 local function CaptureOwnKey()
-    if not PortalHubDB then return end
-    PortalHubDB.altKeys = PortalHubDB.altKeys or {}
     local key, name, realm = CharKey()
     local store = PortalHubDB.altKeys
     local entry = store[key] or {}
@@ -45,13 +45,12 @@ local function CaptureOwnKey()
     local summary = C_PlayerInfo.GetPlayerMythicPlusRatingSummary("player")
     entry.rating = (summary and summary.currentSeasonScore) or 0
 
-    local level = C_MythicPlus.GetOwnedKeystoneLevel()
-    local mapID = C_MythicPlus.GetOwnedKeystoneChallengeMapID()
-    if level and level > 0 and mapID and mapID > 0 then
+    local level, mapID = PH.OwnKeystone()
+    lastLevel, lastMapID = level, mapID
+    if level then
         entry.keyLevel = level
         entry.keyName = C_ChallengeMode.GetMapUIInfo(mapID)
-        local resetIn = C_DateAndTime.GetSecondsUntilWeeklyReset()
-        entry.keyReset = GetServerTime() + (resetIn or 0)
+        entry.keyReset = GetServerTime() + C_DateAndTime.GetSecondsUntilWeeklyReset()
     else
         entry.keyLevel = nil
         entry.keyName = nil
@@ -64,26 +63,27 @@ end
 local ThrottledCapture = PH.Throttle(1, CaptureOwnKey)
 
 local captureFrame = CreateFrame("Frame")
-captureFrame:RegisterEvent("PLAYER_LOGIN")
-captureFrame:RegisterEvent("CHALLENGE_MODE_COMPLETED")
-captureFrame:RegisterEvent("CHALLENGE_MODE_MAPS_UPDATE")
-captureFrame:RegisterEvent("BAG_UPDATE_DELAYED")
 captureFrame:SetScript("OnEvent", function(_, event)
-    if event == "PLAYER_LOGIN" then
-        C_MythicPlus.RequestMapInfo()
-        C_Timer_After(2, ThrottledCapture)
-    else
-        ThrottledCapture()
+    if event == "BAG_UPDATE_DELAYED" then
+        local level, mapID = PH.OwnKeystone()
+        if level == lastLevel and mapID == lastMapID then return end
     end
+    ThrottledCapture()
 end)
 
-function PH.AltsTab.Build(parent)
-    local emptyLabel = parent:CreateFontString(nil, "OVERLAY")
-    emptyLabel:SetFont(UI.Font, 13, "")
-    emptyLabel:SetPoint("CENTER", 0, 20)
-    emptyLabel:SetTextColor(unpack(Colors.text.muted))
-    emptyLabel:SetText("Log into your characters to record their keys.")
+function PH.AltsTab.SyncCapture()
+    if PortalHubDB.hiddenTabs.Group then
+        captureFrame:UnregisterAllEvents()
+        return
+    end
+    captureFrame:RegisterEvent("CHALLENGE_MODE_COMPLETED")
+    captureFrame:RegisterEvent("CHALLENGE_MODE_MAPS_UPDATE")
+    captureFrame:RegisterEvent("BAG_UPDATE_DELAYED")
+    C_MythicPlus.RequestMapInfo()
+    C_Timer_After(2, ThrottledCapture)
+end
 
+function PH.AltsTab.Build(parent)
     local scrollArea = CreateFrame("Frame", nil, parent)
     scrollArea:SetPoint("TOPLEFT", 0, 0)
     scrollArea:SetPoint("BOTTOMRIGHT", 0, 0)
@@ -116,12 +116,6 @@ function PH.AltsTab.Build(parent)
         GameTooltip:Show()
     end
 
-    local function CardOnLeave(self)
-        self:SetBackdropBorderColor(unpack(Colors.border.dark))
-        self._hoverBg:SetColorTexture(1, 1, 1, 0)
-        GameTooltip:Hide()
-    end
-
     local function CardPostClick(self, button)
         if button == "RightButton" then
             if IsControlKeyDown() and not self._isCurrent then
@@ -137,7 +131,6 @@ function PH.AltsTab.Build(parent)
         local card = PH.CreateKeystoneCard(cardParent)
         card:RegisterForClicks("LeftButtonDown", "RightButtonUp")
         card:SetScript("OnEnter", CardOnEnter)
-        card:SetScript("OnLeave", CardOnLeave)
         card:SetScript("PostClick", CardPostClick)
         return card
     end
@@ -145,7 +138,7 @@ function PH.AltsTab.Build(parent)
     local cardPool = PH.CreateRowPool(scrollChild, CreateCard)
 
     local function PopulateCard(card, info)
-        local hasPortal = PH.PopulateKeystoneCard(card, info)
+        PH.PopulateKeystoneCard(card, info)
         card._storeKey = info.storeKey
         card._isCurrent = info.isCurrent
 
@@ -153,15 +146,6 @@ function PH.AltsTab.Build(parent)
         if info.isCurrent then nameText = nameText .. "  |cff888888(you)|r" end
         card._nameLabel:SetText(nameText)
         card._nameLabel:SetTextColor(info.classColor.r, info.classColor.g, info.classColor.b)
-
-        if hasPortal then
-            PH.SafeSetAttr(card, "type1", "spell")
-            PH.SafeSetAttr(card, "unit1", "player")
-            PH.SafeSetAttr(card, "spell1", info.portalSpellID)
-        else
-            PH.SafeSetAttr(card, "type1", nil)
-            PH.SafeSetAttr(card, "spell1", nil)
-        end
     end
 
     local function Refresh()
@@ -197,17 +181,11 @@ function PH.AltsTab.Build(parent)
             return a.name < b.name
         end)
 
-        local hasAny = #list > 0
-        emptyLabel:SetShown(not hasAny)
-        scrollArea:SetShown(hasAny)
-
         local y = 0
         for _, info in ipairs(list) do
             local card = cardPool.Acquire()
             PopulateCard(card, info)
-            card:ClearAllPoints()
-            card:SetPoint("TOPLEFT", scrollChild, "TOPLEFT", 0, y)
-            card:SetPoint("TOPRIGHT", scrollChild, "TOPRIGHT", 0, y)
+            PH.PlaceRow(card, scrollChild, y)
             y = y - (PH.KEYSTONE_CARD_HEIGHT + PH.KEYSTONE_CARD_GAP)
         end
 

@@ -26,7 +26,7 @@ function PH.MageTab.Build(parent)
     local hint = parent:CreateFontString(nil, "OVERLAY")
     hint:SetFont(UI.Font, 11, "")
     hint:SetPoint("TOPLEFT", 6, -6)
-    hint:SetText("L-click: Portal (group)  \u{2022}  R-click: Teleport (solo)")
+    hint:SetText("L-click: Portal (group)  \226\128\162  R-click: Teleport (solo)")
     hint:SetTextColor(unpack(Colors.text.muted))
 
     local scrollArea = CreateFrame("Frame", nil, parent)
@@ -39,18 +39,11 @@ function PH.MageTab.Build(parent)
         local row = PH.SetupItemRow(rowParent)
         PH.BindHoverScripts(row)
         row:RegisterForClicks("LeftButtonDown", "RightButtonDown")
-        row:SetScript("PreClick", function(self, button)
-            local spell = ResolveClickedSpell(self, button)
-            if spell then
-                PH.SafeSetAttr(self, "type", "spell")
-                PH.SafeSetAttr(self, "unit", "player")
-                PH.SafeSetAttr(self, "spell", spell)
-                self._spellID = spell
-            end
-        end)
+        row:SetAttribute("unit", "player")
         row:SetScript("PostClick", function(self, button)
             local spell = ResolveClickedSpell(self, button)
             if not spell then return end
+            self._spellID = spell
             PH.FlashRow(self)
             PH.RecordUse(spell, self._name, "spell", "mage")
         end)
@@ -87,6 +80,11 @@ function PH.MageTab.Build(parent)
                 row._teleportID = entry.teleportID
                 row._showDualClickHint = knowsPortal and knowsTeleport or nil
 
+                row:SetAttribute("type1", knowsPortal and "spell" or nil)
+                row:SetAttribute("spell1", knowsPortal and entry.portalID or nil)
+                row:SetAttribute("type2", knowsTeleport and "spell" or nil)
+                row:SetAttribute("spell2", knowsTeleport and entry.teleportID or nil)
+
                 if knowsPortal or knowsTeleport then
                     PH.SetRowAvailable(row, true)
 
@@ -108,9 +106,7 @@ function PH.MageTab.Build(parent)
                     row._spellID = nil
                 end
 
-                row:ClearAllPoints()
-                row:SetPoint("TOPLEFT", scrollChild, "TOPLEFT", 0, y)
-                row:SetPoint("TOPRIGHT", scrollChild, "TOPRIGHT", 0, y)
+                PH.PlaceRow(row, scrollChild, y)
                 y = y - PH.ROW_SPACING
             end
         end
