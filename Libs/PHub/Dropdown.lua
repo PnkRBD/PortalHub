@@ -181,6 +181,9 @@ function Controls.Dropdown(parent, items, selected, callback, width)
         checkFrame:Show()
     end)
     menu:SetScript("OnHide", function() checkFrame:Hide() end)
+    container:SetScript("OnHide", function()
+        if menu:IsShown() then CloseMenu() end
+    end)
 
     return container
 end
