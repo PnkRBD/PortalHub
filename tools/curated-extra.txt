@@ -5,7 +5,6 @@
 86589    # Ai-Li's Skymirror
 101571   # Moonfang Shroud
 103685   # Celestial Defender's Medallion
-112384   # Reflecting Prism
 116856   # "Blooming Rose" Contender's Costume
 116888   # "Night Demon" Contender's Costume
 116889   # "Purple Phantom" Contender's Costume
@@ -65,4 +64,6 @@
 244792   # Etheric Brannmorpher
 245567   # K'aresh Memory Crystal
 246903   # Guise of the Phase Diver
+264313   # Madcap Redcap
 279052   # Ancient Amani Mask
+288332   # Resonant Azerite Matrix

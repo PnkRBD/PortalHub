@@ -47,4 +47,5 @@ PH.HearthToys = {
     { id = 264367, name = "Mycomancer's Hearthspore" },
     { id = 281136, name = "Hiveborne Hearthstone" },
     { id = 281615, name = "Shadeweaver's Hearthstone" },
+    { id = 288912, name = "Wood-Cursed Hearthstone" },
 }

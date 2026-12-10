@@ -38,7 +38,6 @@ PH.TransmogToys = {
     { id = 104294, name = "Rime of the Time-Lost Mariner" },
     { id = 105898, name = "Moonfang's Paw" },
     { id = 109183, name = "World Shrinker" },
-    { id = 112384, name = "Reflecting Prism" },
     { id = 113096, name = "Bloodmane Charm" },
     { id = 113570, name = "Ancient's Bloom" },
     { id = 115506, name = "Treessassin's Guise" },
@@ -198,6 +197,7 @@ PH.TransmogToys = {
     { id = 256552, name = "Verdant Rutaani Seed" },
     { id = 256881, name = "Steward's Bauble" },
     { id = 256893, name = "Wretched Dredger's Brand" },
+    { id = 264313, name = "Madcap Redcap" },
     { id = 264666, name = "Rod of Exanguishation" },
     { id = 264672, name = "Cosmic Ritual Stone" },
     { id = 267323, name = "Troll Scroll of Rainbow Roll" },
@@ -211,4 +211,7 @@ PH.TransmogToys = {
     { id = 279052, name = "Ancient Amani Mask" },
     { id = 279054, name = "Idol of Blue Water and Blue Sky" },
     { id = 280419, name = "Cursed Badge of the Soulcoilers" },
+    { id = 288298, name = "Azerite Embracer" },
+    { id = 288332, name = "Resonant Azerite Matrix" },
+    { id = 289563, name = "Astalor's Personal Crystal" },
 }
