@@ -19,8 +19,9 @@ You may not:
 4. Use its code, data structures, configuration or interface design, in
    whole or in part, as a basis, template or reference for other software.
 
-Third-party libraries under Libs keep their own licences and belong to
-their respective authors.
+Third-party libraries under PortalHub/Libs keep their own licences and
+belong to their respective authors. PHub, in PortalHub/Libs/PHub, is not a
+third-party library: it is part of PortalHub and this licence covers it.
 
 PortalHub is provided as is, without warranty of any kind, express or
 implied, including but not limited to the warranties of merchantability,
