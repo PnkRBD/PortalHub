@@ -40,7 +40,7 @@ end
 local driver = CreateFrame("Frame")
 driver:Hide()
 driver:SetScript("OnUpdate", function(self)
-    if not activeFrame:IsShown() then
+    if not activeFrame or not activeFrame:IsShown() then
         Clear()
         self:Hide()
         return
