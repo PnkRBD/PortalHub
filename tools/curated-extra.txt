@@ -67,3 +67,4 @@
 264313   # Madcap Redcap
 279052   # Ancient Amani Mask
 288332   # Resonant Azerite Matrix
+293961   # Anguish Incarnate

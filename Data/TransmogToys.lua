@@ -215,4 +215,5 @@ PH.TransmogToys = {
 	{ id = 288298, name = 'Azerite Embracer' },
 	{ id = 288332, name = 'Resonant Azerite Matrix' },
 	{ id = 289563, name = "Astalor's Personal Crystal" },
+	{ id = 293961, name = 'Anguish Incarnate' },
 }

@@ -7,4 +7,5 @@ PH.NewEntries = {
 	[288298] = true, -- Azerite Embracer
 	[288332] = true, -- Resonant Azerite Matrix
 	[289563] = true, -- Astalor's Personal Crystal
+	[293961] = true, -- Anguish Incarnate
 }
