@@ -51,6 +51,9 @@ function CastTracker.Stop()
 end
 
 local function FillCast()
+	-- hiding the driver can still let one last update through
+	if not casting then return end
+
 	local now = GetTime()
 	-- a refresh mid cast can hand the row to some other portal
 	if now >= castEnd or not casting:IsVisible() or casting.entry.id ~= castEntry then
@@ -83,8 +86,8 @@ local function StartFill()
 	castStart, castEnd, shownTenths = startTime / 1000, endTime / 1000, nil
 	if not casting.castBar then AddCastBar(casting) end
 	SetCastShown(casting, true)
-	FillCast()
 	driver:Show()
+	FillCast()
 end
 
 function CastTracker.WaitForCast(row)
