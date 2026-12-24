@@ -1,285 +1,152 @@
 local _, PH = ...
 
 local UI = PH.UI
-local Colors = UI.Colors
-local Controls = UI.Controls
-
-local CreateFrame = CreateFrame
-local UnitExists = UnitExists
-local UnitName = UnitName
-local UnitClass = UnitClass
-local UnitIsConnected = UnitIsConnected
-local UnitIsDeadOrGhost = UnitIsDeadOrGhost
-local UnitGroupRolesAssigned = UnitGroupRolesAssigned
-local UnitIsUnit = UnitIsUnit
-local GetNumGroupMembers = GetNumGroupMembers
-local IsInRaid = IsInRaid
-local IsInGroup = IsInGroup
-local InCombatLockdown = InCombatLockdown
-local RAID_CLASS_COLORS = RAID_CLASS_COLORS
-local GameTooltip = GameTooltip
-local unpack = unpack
-local ipairs = ipairs
-local pairs = pairs
+local LibKeystone = LibStub('LibKeystone')
 
 local ROLE_ORDER = { TANK = 1, HEALER = 2, DAMAGER = 3, NONE = 4 }
-
-local portalLookup
-
-local function BuildPortalLookup()
-    portalLookup = {}
-    local data = PH.DungeonPortalData
-    for _, expName in ipairs(data.expansionOrder) do
-        for _, entry in ipairs(data.expansions[expName]) do
-            local key = entry.name:lower()
-            if not portalLookup[key] and PH.EntryAvailable(entry) then
-                portalLookup[key] = entry
-            end
-        end
-    end
-end
-
-local function FindPortalSpell(dungeonName)
-    if not portalLookup then BuildPortalLookup() end
-    local low = dungeonName:lower()
-    if portalLookup[low] then return PH.SelectSpellID(portalLookup[low]) end
-    for portalName, entry in pairs(portalLookup) do
-        if low:find(portalName, 1, true) or portalName:find(low, 1, true) then
-            return PH.SelectSpellID(entry)
-        end
-    end
-end
-
-local function GetRIOScore(unit)
-    if RaiderIO and RaiderIO.GetProfile then
-        local profile = RaiderIO.GetProfile(unit)
-        if profile and profile.mythicKeystoneProfile then
-            return profile.mythicKeystoneProfile.currentScore or 0
-        end
-    end
-    return 0
-end
-
-PH.FindPortalSpell = FindPortalSpell
-
-local partyKeystones = {}
-PH._partyKeystones = partyKeystones
-
-local LKS = LibStub("LibKeystone")
-
-LKS.Register(PH, function(keyLevel, keyChallengeMapID, _, sender, channel)
-    if channel ~= "PARTY" then return end
-    local name = sender:match("^([^-]+)")
-    if keyLevel > 0 and keyChallengeMapID > 0 then
-        partyKeystones[name] = {
-            level = keyLevel,
-            name = C_ChallengeMode.GetMapUIInfo(keyChallengeMapID),
-        }
-    else
-        partyKeystones[name] = nil
-    end
-    if PH.GroupTab.ThrottledRefresh then
-        PH.GroupTab.ThrottledRefresh()
-    end
-end)
-
-local RequestKeystones = PH.Throttle(1, function()
-    if IsInGroup() then LKS.Request("PARTY") end
-end)
-
-local rosterFrame = CreateFrame("Frame")
-rosterFrame:RegisterEvent("GROUP_ROSTER_UPDATE")
-rosterFrame:SetScript("OnEvent", RequestKeystones)
-
-PH.GroupTab = { RequestKeystones = RequestKeystones }
-
-local VIEW_EVENTS = {
-    "GROUP_ROSTER_UPDATE",
-    "PLAYER_ROLES_ASSIGNED",
-    "ROLE_CHANGED_INFORM",
-    "UNIT_CONNECTION",
-    "PARTY_MEMBER_ENABLE",
-    "PARTY_MEMBER_DISABLE",
+local GROUP_EVENTS = {
+	'GROUP_ROSTER_UPDATE',
+	'PLAYER_ROLES_ASSIGNED',
+	'ROLE_CHANGED_INFORM',
+	'UNIT_CONNECTION',
+	'PARTY_MEMBER_ENABLE',
+	'PARTY_MEMBER_DISABLE',
 }
 
-local function GetGroupUnits()
-    if not IsInGroup() then return { "player" } end
-    local units = {}
-    if IsInRaid() then
-        for i = 1, GetNumGroupMembers() do units[i] = "raid" .. i end
-    else
-        units[1] = "player"
-        for i = 1, GetNumGroupMembers() - 1 do units[i + 1] = "party" .. i end
-    end
-    return units
+local Group = { label = 'M+', settingLabel = 'M+ (party & alt keys)' }
+PH.Tabs.Group = Group
+Group.OnToggle = PH.WatchMyKey
+
+local portalByDungeon = {}
+local partyKeys = {}
+PH.partyKeys = partyKeys
+
+local function FindPortal(dungeon)
+	local wanted = dungeon:lower()
+	local close
+	for _, portal in ipairs(PH.AllPortals()) do
+		local name = portal.name:lower()
+		if name == wanted then return portal end
+		-- our list says Stonevault, the key says The Stonevault
+		if wanted:find(name, 1, true) or name:find(wanted, 1, true) then close = close or portal end
+	end
+	return close
 end
 
-local function GetMemberInfo(unit)
-    local info = { unit = unit }
-    info.name = UnitName(unit)
-    info.connected = UnitIsConnected(unit)
-    info.dead = UnitIsDeadOrGhost(unit)
-
-    local _, classToken = UnitClass(unit)
-    info.classColor = (classToken and RAID_CLASS_COLORS[classToken]) or PH.NEUTRAL_CLASS_COLOR
-    info.role = UnitGroupRolesAssigned(unit)
-
-    local rating = GetRIOScore(unit)
-    if rating == 0 then
-        local summary = C_PlayerInfo.GetPlayerMythicPlusRatingSummary(unit)
-        rating = summary and summary.currentSeasonScore or 0
-    end
-    info.rating = rating
-
-    if UnitIsUnit(unit, "player") then
-        local ownedLevel, ownedMapID = PH.OwnKeystone()
-        if ownedLevel then
-            info.keystoneName = C_ChallengeMode.GetMapUIInfo(ownedMapID)
-            info.keystoneLevel = ownedLevel
-        end
-    else
-        local keystone = partyKeystones[info.name]
-        if keystone then
-            info.keystoneName = keystone.name
-            info.keystoneLevel = keystone.level
-        end
-    end
-
-    if info.keystoneName then
-        info.portalSpellID = FindPortalSpell(info.keystoneName)
-    end
-
-    return info
+function PH.DungeonSpell(dungeon)
+	if portalByDungeon[dungeon] == nil then portalByDungeon[dungeon] = FindPortal(dungeon) or false end
+	local portal = portalByDungeon[dungeon]
+	return portal and PH.PortalSpell(portal) or nil
 end
 
-local SUBTAB_HEIGHT = 38
+local AskForKeys = PH.Throttle(1, function()
+	if IsInGroup() then LibKeystone.Request('PARTY') end
+end)
+Group.OnShow = AskForKeys
 
-function PH.GroupTab.Build(parent)
-    local partyView = CreateFrame("Frame", nil, parent)
-    partyView:SetPoint("TOPLEFT", 0, -SUBTAB_HEIGHT)
-    partyView:SetPoint("BOTTOMRIGHT", 0, 0)
+local roster = CreateFrame('Frame')
+roster:RegisterEvent('GROUP_ROSTER_UPDATE')
+roster:SetScript('OnEvent', AskForKeys)
 
-    local altsView = CreateFrame("Frame", nil, parent)
-    altsView:SetPoint("TOPLEFT", 0, -SUBTAB_HEIGHT)
-    altsView:SetPoint("BOTTOMRIGHT", 0, 0)
-    altsView:Hide()
+LibKeystone.Register(PH, function(level, mapID, _, sender, channel)
+	if channel ~= 'PARTY' then return end
 
-    PH.AltsTab.Build(altsView)
+	-- 0 is no key, -1 is somebody hiding theirs
+	local dungeon = level > 0 and C_ChallengeMode.GetMapUIInfo(mapID)
+	partyKeys[sender:match('^[^-]+')] = dungeon and { level = level, dungeon = dungeon } or nil
+	if Group.RefreshSoon then Group.RefreshSoon() end
+end)
 
-    local rioWarning = partyView:CreateFontString(nil, "OVERLAY")
-    rioWarning:SetFont(UI.Font, 10, "")
-    rioWarning:SetPoint("BOTTOMLEFT", 0, 2)
-    rioWarning:SetTextColor(unpack(Colors.text.disabled))
+local function GroupUnits()
+	if not IsInGroup() then return { 'player' } end
 
-    local scrollArea = CreateFrame("Frame", nil, partyView)
-    scrollArea:SetPoint("TOPLEFT", 0, 0)
-    scrollArea:SetPoint("BOTTOMRIGHT", 0, 16)
+	local units = {}
+	if IsInRaid() then
+		for number = 1, GetNumGroupMembers() do units[number] = 'raid' .. number end
+	else
+		units[1] = 'player'
+		for number = 1, GetNumGroupMembers() - 1 do units[number + 1] = 'party' .. number end
+	end
+	return units
+end
 
-    local scroll, scrollChild, updateThumb = PH.CreateScrollArea(scrollArea)
+local function Rating(unit)
+	local profile = RaiderIO and RaiderIO.GetProfile(unit)
+	local keys = profile and profile.mythicKeystoneProfile
+	if keys and keys.currentScore and keys.currentScore > 0 then return keys.currentScore end
 
-    local function CardOnEnter(self)
-        self:SetBackdropBorderColor(unpack(Colors.border.light))
-        local info = self._info
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetUnit(info.unit)
-        if self._hasPortal then
-            GameTooltip:AddLine(" ")
-            GameTooltip:AddLine("Click to teleport", 0.5, 1, 0.5)
-        elseif info.portalSpellID then
-            GameTooltip:AddLine(" ")
-            GameTooltip:AddLine("Portal not learned", 1, 0.5, 0.5)
-        end
-        GameTooltip:Show()
-    end
+	local score = C_PlayerInfo.GetPlayerMythicPlusRatingSummary(unit)
+	return score and score.currentSeasonScore or 0
+end
 
-    local function CardPostClick(self)
-        if self._hasPortal then PH.FlashRow(self) end
-    end
+local function KeyOf(unit)
+	if UnitIsUnit(unit, 'player') then return PH.OwnKey() end
 
-    local function CreateCard(cardParent)
-        local card = PH.CreateKeystoneCard(cardParent)
-        card:RegisterForClicks("LeftButtonDown")
-        card:SetScript("OnEnter", CardOnEnter)
-        card:SetScript("PostClick", CardPostClick)
-        return card
-    end
+	local key = partyKeys[UnitName(unit)]
+	if key then return key.level, key.dungeon end
+end
 
-    local cardPool = PH.CreateRowPool(scrollChild, CreateCard)
+local function Note(unit)
+	if not UnitIsConnected(unit) then return '|cffff4444offline|r' end
+	if UnitIsDeadOrGhost(unit) then return '|cffff8800dead|r' end
+end
 
-    local function PopulateCard(card, info)
-        PH.PopulateKeystoneCard(card, info)
+local function TankFirst(first, second)
+	local firstRole, secondRole = ROLE_ORDER[first.role], ROLE_ORDER[second.role]
+	if firstRole ~= secondRole then return firstRole < secondRole end
+	return first.name < second.name
+end
 
-        local nameText = info.name
-        if not info.connected then
-            nameText = nameText .. "  |cffff4444offline|r"
-        elseif info.dead then
-            nameText = nameText .. "  |cffff8800dead|r"
-        end
-        card._nameLabel:SetText(nameText)
-        card._nameLabel:SetTextColor(info.classColor.r, info.classColor.g, info.classColor.b)
-    end
+local function PartyEntries()
+	local entries = {}
+	for _, unit in ipairs(GroupUnits()) do
+		if UnitExists(unit) then
+			local level, dungeon = KeyOf(unit)
+			local _, class = UnitClass(unit)
+			entries[#entries + 1] = {
+				id = UnitGUID(unit),
+				unit = unit,
+				name = UnitName(unit),
+				note = Note(unit),
+				-- no class while they're still loading in
+				classColor = RAID_CLASS_COLORS[class] or LIGHTGRAY_FONT_COLOR,
+				role = UnitGroupRolesAssigned(unit),
+				rating = Rating(unit),
+				level = level,
+				dungeon = dungeon,
+				spellID = dungeon and PH.DungeonSpell(dungeon),
+			}
+		end
+	end
+	table.sort(entries, TankFirst)
+	return entries
+end
 
-    local function Refresh()
-        if InCombatLockdown() then return end
-        cardPool.ReleaseAll()
+function Group.Build(page)
+	local view = 'Party'
+	local list = PH.CardList(page)
+	list:SetPoint('TOPLEFT', 0, -38)
+	list:SetPoint('BOTTOMRIGHT', 0, 16)
+	local scoreHint = UI.Text(page, 10, UI.Colors.text.disabled, 'Install RaiderIO for full M+ data')
+	scoreHint:SetPoint('BOTTOMLEFT', 0, 2)
 
-        local hasRIO = RaiderIO and RaiderIO.GetProfile
-        rioWarning:SetText(hasRIO and "" or "Install RaiderIO for full M+ data")
+	function Group.Refresh()
+		scoreHint:SetShown(view == 'Party' and not RaiderIO)
+		list:SetEntries(view == 'Party' and PartyEntries() or PH.AltEntries())
+	end
 
-        local infos = {}
-        for _, unit in ipairs(GetGroupUnits()) do
-            if UnitExists(unit) then
-                infos[#infos + 1] = GetMemberInfo(unit)
-            end
-        end
+	Group.RefreshSoon = PH.Throttle(0.3, function()
+		if view == 'Party' and page:IsVisible() then Group.Refresh() end
+	end)
 
-        table.sort(infos, function(a, b)
-            local orderA = ROLE_ORDER[a.role]
-            local orderB = ROLE_ORDER[b.role]
-            if orderA ~= orderB then return orderA < orderB end
-            return a.name < b.name
-        end)
+	local watcher = CreateFrame('Frame', nil, page)
+	watcher:SetScript('OnEvent', Group.RefreshSoon)
+	watcher:SetScript('OnShow', function() FrameUtil.RegisterFrameForEvents(watcher, GROUP_EVENTS) end)
+	watcher:SetScript('OnHide', watcher.UnregisterAllEvents)
 
-        local y = 0
-        for _, info in ipairs(infos) do
-            local card = cardPool.Acquire()
-            PopulateCard(card, info)
-            PH.PlaceRow(card, scrollChild, y)
-            y = y - (PH.KEYSTONE_CARD_HEIGHT + PH.KEYSTONE_CARD_GAP)
-        end
-
-        PH.FinishScrollLayout(scrollChild, scroll, updateThumb, y)
-    end
-
-    local ThrottledRefresh = PH.Throttle(0.3, function()
-        if partyView:IsVisible() then Refresh() end
-    end)
-
-    local eventFrame = CreateFrame("Frame")
-    eventFrame:SetScript("OnEvent", ThrottledRefresh)
-
-    local function RefreshActive()
-        if altsView:IsShown() then
-            PH.AltsTab.Refresh()
-        else
-            Refresh()
-        end
-    end
-
-    local dropdown = Controls.Dropdown(parent, { "Party", "Alts" }, "Party", function(val)
-        partyView:SetShown(val == "Party")
-        altsView:SetShown(val == "Alts")
-        RefreshActive()
-    end, 120)
-    dropdown:SetPoint("TOPLEFT", 0, -2)
-
-    partyView:SetScript("OnShow", function()
-        for _, event in ipairs(VIEW_EVENTS) do eventFrame:RegisterEvent(event) end
-    end)
-    partyView:SetScript("OnHide", function()
-        eventFrame:UnregisterAllEvents()
-    end)
-
-    PH.GroupTab.Refresh = RefreshActive
-    PH.GroupTab.ThrottledRefresh = ThrottledRefresh
+	local views = UI.Controls.Dropdown(page, 120, { 'Party', 'Alts' }, function(name)
+		view = name
+		Group.Refresh()
+	end)
+	views:SetPoint('TOPLEFT', 0, -2)
 end

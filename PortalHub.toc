@@ -28,13 +28,22 @@ Data/New.lua
 
 Helpers.lua
 
+Lists/List.lua
+Lists/Row.lua
+Lists/Card.lua
+Lists/AddToy.lua
+Lists/ToyTab.lua
+
 Tabs/Portals.lua
 Tabs/Mage.lua
 Tabs/Hearths.lua
 Tabs/Transmog.lua
-Tabs/Group.lua
 Tabs/Alts.lua
+Tabs/Group.lua
 Tabs/Favorites.lua
 Tabs/Settings.lua
 
+House.lua
+Window.lua
+Chat.lua
 Core.lua

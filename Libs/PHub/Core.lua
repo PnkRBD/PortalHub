@@ -1,177 +1,96 @@
 local _, PH = ...
 
-local UI = {}
+local FADE_SECONDS = 0.12
+local WHITE = 'Interface\\Buttons\\WHITE8x8'
+local EDGE = { edgeFile = WHITE, edgeSize = 1 }
+local BOX = {
+	bgFile = WHITE,
+	edgeFile = WHITE,
+	edgeSize = 1,
+	insets = { left = 1, right = 1, top = 1, bottom = 1 },
+}
+
+local UI = { Controls = {} }
 PH.UI = UI
-UI.Controls = {}
 
-UI.Font = "Fonts\\FRIZQT__.TTF"
-UI.FONT_SIZE = 11
+UI.Font = 'Fonts\\FRIZQT__.TTF'
 UI.ROW_HEIGHT = 28
-UI.LABEL_OFFSET = 22
-UI.WHITE = "Interface\\Buttons\\WHITE8x8"
 
-UI.BACKDROP = {
-    bgFile = "Interface\\Buttons\\WHITE8x8",
-    edgeFile = "Interface\\Buttons\\WHITE8x8",
-    edgeSize = 1,
-    insets = { left = 1, right = 1, top = 1, bottom = 1 },
+local classColor = RAID_CLASS_COLORS[select(2, UnitClass('player'))]
+UI.Colors = {
+	accent = { classColor.r, classColor.g, classColor.b, 1 },
+	background = {
+		dark = { 0.068, 0.068, 0.08, 0.97 },
+		light = { 0.093, 0.093, 0.105, 0.98 },
+		hover = { 0.123, 0.123, 0.135, 0.98 },
+		input = { 0.103, 0.103, 0.115, 1 },
+	},
+	border = {
+		dark = { 0.1, 0.1, 0.1, 1 },
+		default = { 0.12, 0.12, 0.12, 1 },
+		input = { 0.15, 0.15, 0.15, 1 },
+		light = { 0.18, 0.18, 0.18, 1 },
+	},
+	text = {
+		primary = { 1, 1, 1, 1 },
+		secondary = { 0.7, 0.7, 0.7, 1 },
+		muted = { 0.5, 0.5, 0.5, 1 },
+		disabled = { 0.35, 0.35, 0.35, 1 },
+	},
 }
 
-local Colors = {
-    bg = {
-        dark  = { 0.025, 0.03, 0.035, 0.98 },
-        light = { 0.05, 0.055, 0.06, 0.98 },
-        input = { 0.06, 0.065, 0.07, 1 },
-    },
-    border = {
-        dark    = { 0.06, 0.06, 0.06, 1 },
-        default = { 0.12, 0.12, 0.12, 1 },
-        light   = { 0.18, 0.18, 0.18, 1 },
-        input   = { 0.15, 0.15, 0.15, 1 },
-    },
-    text = {
-        primary   = { 1, 1, 1, 1 },
-        secondary = { 0.7, 0.7, 0.7, 1 },
-        muted     = { 0.5, 0.5, 0.5, 1 },
-        disabled  = { 0.35, 0.35, 0.35, 1 },
-    },
-    button = {
-        normal = { 0.05, 0.055, 0.06, 0.98 },
-        hover  = { 0.08, 0.085, 0.09, 0.98 },
-    },
-}
-UI.Colors = Colors
-
-function UI.GetAccent()
-    local c = RAID_CLASS_COLORS[select(2, UnitClass("player"))]
-    return c.r, c.g, c.b, 1
+function UI.Text(parent, size, color, text)
+	local label = parent:CreateFontString(nil, 'OVERLAY')
+	label:SetFont(UI.Font, size, '')
+	label:SetTextColor(unpack(color))
+	if text then label:SetText(text) end
+	return label
 end
 
-function UI.NewFrame(parent, opts)
-    local f = CreateFrame(opts.frameType or "Frame", nil, parent, "BackdropTemplate")
-    f:SetBackdrop(UI.BACKDROP)
-    f:SetBackdropColor(unpack(opts.bg))
-    f:SetBackdropBorderColor(unpack(opts.border))
-    f:SetSize(opts.width, opts.height)
-    return f
+function UI.Fill(parent, layer, color)
+	local fill = parent:CreateTexture(nil, layer)
+	fill:SetColorTexture(unpack(color))
+	return fill
 end
 
-function UI.CreateTex(parent, r, g, b, a)
-    local tex = parent:CreateTexture(nil, "ARTWORK")
-    tex:SetTexture(UI.WHITE)
-    tex:SetVertexColor(r, g, b, a)
-    return tex
+-- the frame needs BackdropTemplate
+function UI.PaintBox(frame, background, border)
+	frame:SetBackdrop(BOX)
+	frame:SetBackdropColor(unpack(background))
+	frame:SetBackdropBorderColor(unpack(border))
 end
 
-local MENU_ANIM_DURATION = 0.12
-
-function UI.ShowMenuAnimated(menu)
-    menu:SetAlpha(0)
-    menu:Show()
-    local start = GetTime()
-    menu:SetScript("OnUpdate", function(self)
-        local t = (GetTime() - start) / MENU_ANIM_DURATION
-        if t >= 1 then
-            self:SetAlpha(1)
-            self:SetScript("OnUpdate", nil)
-        else
-            self:SetAlpha(1 - (1 - t) * (1 - t))
-        end
-    end)
+-- game icons come with an ugly border baked in, crop it off
+function UI.Icon(parent, size)
+	local icon = parent:CreateTexture(nil, 'ARTWORK')
+	icon:SetSize(size, size)
+	icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+	return icon
 end
 
-function UI.HideMenuAnimated(menu)
-    if not menu:IsShown() then return end
-    local startA = menu:GetAlpha()
-    local start = GetTime()
-    menu:SetScript("OnUpdate", function(self)
-        local t = (GetTime() - start) / MENU_ANIM_DURATION
-        if t >= 1 then
-            self:SetScript("OnUpdate", nil)
-            self:Hide()
-        else
-            self:SetAlpha(startA * (1 - (1 - (1 - t) * (1 - t))))
-        end
-    end)
+function UI.Edge(parent, around)
+	local edge = CreateFrame('Frame', nil, parent, 'BackdropTemplate')
+	edge:SetPoint('TOPLEFT', around, -1, 1)
+	edge:SetPoint('BOTTOMRIGHT', around, 1, -1)
+	edge:SetBackdrop(EDGE)
+	edge:SetBackdropBorderColor(0, 0, 0, 1)
+	return edge
 end
 
-function UI.ScrollLogic(scrollFrame, child, track, thumb, opts)
-    local step = opts.step
-    local scrollMax = 0
-    local shown = false
-    local math_max, math_min, math_floor = math.max, math.min, math.floor
+function UI.Fade(frame, shown)
+	if shown and not frame:IsShown() then
+		frame:SetAlpha(0)
+		frame:Show()
+	end
 
-    local function UpdateThumb()
-        local childH = child:GetHeight()
-        local viewH = scrollFrame:GetHeight()
-        local range = math_max(0, childH - viewH)
-        scrollMax = range
-        local needs = range > 1
-        if needs ~= shown then
-            shown = needs
-            thumb:SetShown(needs)
-            track:SetShown(needs)
-            if not needs then scrollFrame:SetVerticalScroll(0) end
-            opts.onShow(needs)
-        end
-        if needs then
-            local trackH = track:GetHeight()
-            if trackH > 0 then
-                local thumbH = math_max(20, math_min(trackH - 4, trackH * (viewH / childH)))
-                thumb:SetHeight(thumbH)
-                local scroll = math_min(scrollFrame:GetVerticalScroll(), range)
-                thumb:ClearAllPoints()
-                thumb:SetPoint("TOP", track, "TOP", 0, -(scroll / range) * (trackH - thumbH))
-            end
-        end
-    end
+	local from, to = frame:GetAlpha(), shown and 1 or 0
+	local start = GetTime()
+	frame:SetScript('OnUpdate', function()
+		local left = 1 - math.min((GetTime() - start) / FADE_SECONDS, 1)
+		frame:SetAlpha(to + (from - to) * left * left)
+		if left > 0 then return end
 
-    local function DoScroll(delta)
-        if scrollMax <= 0 then return end
-        local cur = scrollFrame:GetVerticalScroll()
-        scrollFrame:SetVerticalScroll(math_floor(math_max(0, math_min(scrollMax, cur - delta * step)) + 0.5))
-        UpdateThumb()
-    end
-
-    scrollFrame:EnableMouseWheel(true)
-    scrollFrame:SetScript("OnMouseWheel", function(_, d) DoScroll(d) end)
-
-    local dragStart, dragScrollStart
-    local function DragOnUpdate()
-        if not dragStart or scrollMax <= 0 then return end
-        local y = select(2, GetCursorPosition()) / UIParent:GetEffectiveScale()
-        local trackH = track:GetHeight() - thumb:GetHeight()
-        if trackH <= 0 then return end
-        local delta = (dragStart - y) / trackH * scrollMax
-        scrollFrame:SetVerticalScroll(math_floor(math_max(0, math_min(scrollMax, dragScrollStart + delta)) + 0.5))
-        UpdateThumb()
-    end
-    thumb:SetScript("OnMouseDown", function(_, btn)
-        if btn ~= "LeftButton" then return end
-        dragStart = select(2, GetCursorPosition()) / UIParent:GetEffectiveScale()
-        dragScrollStart = scrollFrame:GetVerticalScroll()
-        thumb:SetScript("OnUpdate", DragOnUpdate)
-    end)
-    thumb:SetScript("OnMouseUp", function()
-        dragStart = nil
-        thumb:SetScript("OnUpdate", nil)
-    end)
-    thumb:HookScript("OnHide", function()
-        dragStart = nil
-        thumb:SetScript("OnUpdate", nil)
-    end)
-
-    track:EnableMouse(true)
-    track:SetScript("OnMouseDown", function(self, btn)
-        if btn ~= "LeftButton" or scrollMax <= 0 then return end
-        local y = select(2, GetCursorPosition()) / UIParent:GetEffectiveScale()
-        local ratio = (self:GetTop() - y) / self:GetHeight()
-        scrollFrame:SetVerticalScroll(math_floor(ratio * scrollMax + 0.5))
-        UpdateThumb()
-    end)
-
-    return {
-        UpdateThumb = UpdateThumb,
-        DoScroll = DoScroll,
-    }
+		frame:SetScript('OnUpdate', nil)
+		frame:SetShown(shown)
+	end)
 end

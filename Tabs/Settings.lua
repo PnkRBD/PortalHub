@@ -2,64 +2,47 @@ local _, PH = ...
 
 local UI = PH.UI
 local Controls = UI.Controls
-local Colors = UI.Colors
-local LDBIcon = LibStub("LibDBIcon-1.0")
+local LibDBIcon = LibStub('LibDBIcon-1.0')
 
-local unpack = unpack
-local ipairs = ipairs
+local Settings = { label = 'Settings', alwaysShown = true }
+PH.Tabs.Settings = Settings
 
-PH.SettingsTab = {}
+local function AddTabToggle(page, key, tab)
+	return Controls.Toggle(page, tab.settingLabel or tab.label, not PortalHubDB.hiddenTabs[key], function(shown)
+		PortalHubDB.hiddenTabs[key] = not shown or nil
+		PH.ShowTabs()
+		if tab.OnToggle then tab.OnToggle() end
+	end)
+end
 
-function PH.SettingsTab.Build(parent)
-    local keybindWidget
-    keybindWidget = Controls.Keybind(parent, "Toggle Keybind", PortalHubDB.keybind, function(key)
-        if PH.ApplyKeybind(key) then
-            PortalHubDB.keybind = key
-        else
-            keybindWidget:SetValue(PortalHubDB.keybind)
-        end
-    end, 468)
-    keybindWidget:SetPoint("TOPLEFT", 0, -10)
+-- no Refresh here, the switches always show what they're set to
+function Settings.Build(page)
+	local top = 10
 
-    local minimapCheck = Controls.SparkToggle(parent, "Show minimap button", not PortalHubDB.minimap.hide, function(checked)
-        PortalHubDB.minimap.hide = not checked
-        if checked then
-            LDBIcon:Show("PortalHub")
-        else
-            LDBIcon:Hide("PortalHub")
-        end
-    end)
-    minimapCheck:SetPoint("TOPLEFT", keybindWidget, "BOTTOMLEFT", 0, -16)
+	local function Place(piece, gap)
+		piece:SetPoint('TOPLEFT', 0, -top)
+		top = top + piece:GetHeight() + gap
+	end
 
-    local announceCheck = Controls.SparkToggle(parent, "Announce mage portals to party/raid", PortalHubDB.announce, function(checked)
-        PortalHubDB.announce = checked
-        PH.SyncAnnounce()
-    end)
-    announceCheck:SetPoint("TOPLEFT", minimapCheck, "BOTTOMLEFT", 0, -8)
+	local keybind = Controls.Keybind(page, 'Toggle Keybind', PortalHubDB.keybind, PH.SetKeybind)
+	keybind:SetWidth(468)
+	Place(keybind, 16)
 
-    local unownedCheck = Controls.SparkToggle(parent, "Show unowned hearths and transmog toys", PortalHubDB.showUnowned, function(checked)
-        PortalHubDB.showUnowned = checked
-    end)
-    unownedCheck:SetPoint("TOPLEFT", announceCheck, "BOTTOMLEFT", 0, -8)
+	Place(Controls.Toggle(page, 'Show minimap button', not PortalHubDB.minimap.hide, function(shown)
+		PortalHubDB.minimap.hide = not shown
+		if shown then LibDBIcon:Show('PortalHub') else LibDBIcon:Hide('PortalHub') end
+	end), 8)
+	Place(Controls.Toggle(page, 'Announce mage portals to party/raid', PortalHubDB.announce, function(on)
+		PortalHubDB.announce = on
+		PH.WatchMagePortals()
+	end), 8)
+	Place(Controls.Toggle(page, 'Show unowned hearths and transmog toys', PortalHubDB.showUnowned, function(on)
+		PortalHubDB.showUnowned = on
+	end), 18)
 
-    local tabsHeader = parent:CreateFontString(nil, "OVERLAY")
-    tabsHeader:SetFont(UI.Font, 12, "")
-    tabsHeader:SetText("Visible tabs")
-    tabsHeader:SetTextColor(unpack(Colors.text.secondary))
-    tabsHeader:SetPoint("TOPLEFT", unownedCheck, "BOTTOMLEFT", 0, -18)
-
-    local anchor = tabsHeader
-    local offset = -8
-    for _, def in ipairs(PH.tabDefs) do
-        if not def.pinned then
-            local check = Controls.SparkToggle(parent, def.toggleLabel or def.label, not PortalHubDB.hiddenTabs[def.key], function(checked)
-                PortalHubDB.hiddenTabs[def.key] = (not checked) or nil
-                PH.RebuildTabBar()
-                if def.onToggle then def.onToggle() end
-            end)
-            check:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, offset)
-            anchor = check
-            offset = -6
-        end
-    end
+	Place(UI.Text(page, 12, UI.Colors.text.secondary, 'Visible tabs'), 8)
+	for _, key in ipairs(PH.TAB_ORDER) do
+		local tab = PH.Tabs[key]
+		if tab and not tab.alwaysShown then Place(AddTabToggle(page, key, tab), 6) end
+	end
 end

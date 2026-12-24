@@ -1,144 +1,61 @@
 local _, PH = ...
 
-local UI = PH.UI
-local Controls = UI.Controls
+local Controls = PH.UI.Controls
 
-local ipairs = ipairs
-local table_sort = table.sort
-local CreateFrame = CreateFrame
-local C_Spell_GetSpellTexture = C_Spell.GetSpellTexture
-local InCombatLockdown = InCombatLockdown
+local Portals = { label = 'Portals' }
+PH.Tabs.Portals = Portals
 
-PH.PortalsTab = {}
+function PH.PortalEntries(portals)
+	local entries = {}
+	for index, portal in ipairs(portals) do
+		local spellID = PH.PortalSpell(portal)
+		entries[index] = {
+			id = spellID,
+			left = PH.KnownSpell(spellID),
+			name = portal.name,
+			action = 'spell',
+			tab = 'portals',
+			star = spellID,
+		}
+	end
+	return entries
+end
 
-local CONTROL_WIDTH = 210
-local CONTROL_GAP = 8
+local function GroupsWithPortals()
+	local names, byName = {}, {}
+	for _, group in ipairs(PH.PortalGroups) do
+		if #PH.AvailablePortals(group.portals) > 0 then
+			names[#names + 1] = group.name
+			byName[group.name] = group.portals
+		end
+	end
+	return names, byName
+end
 
-function PH.PortalsTab.Build(parent)
-    local data = PH.DungeonPortalData
-    local selectedExpansion = "Current Season"
-    local currentSearch = ""
+function Portals.Build(page)
+	local names, byName = GroupsWithPortals()
+	local picked = names[1]
+	local list = PH.EntryList(page)
+	list:SetPoint('TOPLEFT', 0, -46)
+	list:SetPoint('BOTTOMRIGHT')
 
-    local expansionItems = {}
-    for _, expName in ipairs(data.expansionOrder) do
-        for _, entry in ipairs(data.expansions[expName]) do
-            if PH.EntryAvailable(entry) then
-                expansionItems[#expansionItems + 1] = expName
-                break
-            end
-        end
-    end
+	local search
 
-    local scrollArea = CreateFrame("Frame", nil, parent)
-    scrollArea:SetPoint("TOPLEFT", 0, -46)
-    scrollArea:SetPoint("BOTTOMRIGHT", 0, 0)
+	-- searching looks through every expansion, not just the picked one
+	function Portals.Refresh()
+		local wanted = search.field:GetText()
+		local portals = wanted == '' and PH.AvailablePortals(byName[picked]) or PH.AllPortals()
+		list:SetEntries(PH.FilterAndSort(PH.PortalEntries(portals), wanted))
+	end
+	list.Refresh = Portals.Refresh
 
-    local scroll, scrollChild, updateThumb = PH.CreateScrollArea(scrollArea)
-
-    local function CreatePortalRow(rowParent)
-        local row = PH.SetupItemRow(rowParent)
-        PH.BindHoverScripts(row)
-        row:RegisterForClicks("LeftButtonDown")
-        row:SetScript("PostClick", function(self)
-            if not self._spellID then return end
-            PH.FlashRow(self)
-            PH.RecordUse(self._spellID, self._name, "spell", "portals")
-        end)
-        return row
-    end
-
-    local pool = PH.CreateRowPool(scrollChild, CreatePortalRow)
-
-    local function CollectEntries()
-        local query = currentSearch:lower()
-        if query == "" then
-            local entries = {}
-            for _, entry in ipairs(data.expansions[selectedExpansion]) do
-                if PH.EntryAvailable(entry) then
-                    entries[#entries + 1] = entry
-                end
-            end
-            return entries
-        end
-
-        local entries = {}
-        local seen = {}
-        for _, expName in ipairs(data.expansionOrder) do
-            for _, entry in ipairs(data.expansions[expName]) do
-                local key = PH.SelectSpellID(entry)
-                if not seen[key] and PH.EntryAvailable(entry)
-                    and entry.name:lower():find(query, 1, true) then
-                    seen[key] = true
-                    entries[#entries + 1] = entry
-                end
-            end
-        end
-        return entries
-    end
-
-    local function Refresh()
-        if InCombatLockdown() then return end
-        pool.ReleaseAll()
-        PH.UntrackSpellRows(pool.pool)
-
-        local entries = CollectEntries()
-
-        table_sort(entries, function(a, b)
-            local aFav = PH.IsFavorite(PH.SelectSpellID(a))
-            local bFav = PH.IsFavorite(PH.SelectSpellID(b))
-            if aFav ~= bFav then return aFav end
-            return a.name < b.name
-        end)
-
-        local y = 0
-        for _, entry in ipairs(entries) do
-            local spellID = PH.SelectSpellID(entry)
-            local learned = PH.IsKnown(spellID)
-            local row = pool.Acquire()
-
-            row._iconTex:SetTexture(C_Spell_GetSpellTexture(spellID) or PH.FALLBACK_SPELL_ICON)
-            row._label:SetText(entry.name)
-            row._timerText:SetText("")
-            row._name = entry.name
-            row._entryID = spellID
-            row._tooltipKind = "spell"
-            row._tooltipID = spellID
-
-            if learned then
-                PH.SetRowAvailable(row, true)
-                row._spellID = spellID
-                row:SetAttribute("type", "spell")
-                row:SetAttribute("unit", "player")
-                row:SetAttribute("spell", spellID)
-                PH.ApplyCooldown(row._cooldown, spellID)
-                PH.TrackRow(row)
-                PH.SetupFavButton(row, spellID, Refresh)
-            else
-                PH.SetRowAvailable(row, false)
-                row._spellID = nil
-            end
-
-            PH.PlaceRow(row, scrollChild, y)
-            y = y - PH.ROW_SPACING
-        end
-
-        PH.FinishScrollLayout(scrollChild, scroll, updateThumb, y)
-    end
-
-    local searchBox = Controls.SearchBox(parent, "Search portals...", function(text)
-        currentSearch = text
-        Refresh()
-    end, CONTROL_WIDTH)
-
-    local dropdown = Controls.Dropdown(parent, expansionItems, selectedExpansion, function(val)
-        selectedExpansion = val
-        currentSearch = ""
-        searchBox:SetValue("")
-        Refresh()
-    end, CONTROL_WIDTH)
-    dropdown:SetPoint("TOPLEFT", 0, 0)
-
-    searchBox:SetPoint("LEFT", dropdown, "RIGHT", CONTROL_GAP, 0)
-
-    PH.PortalsTab.Refresh = Refresh
+	search = Controls.SearchBox(page, 'Search portals...', Portals.Refresh)
+	search:SetWidth(210)
+	search:SetPoint('TOPLEFT', 218, 0)
+	local groups = Controls.Dropdown(page, 210, names, function(name)
+		picked = name
+		search.field:SetText('')
+		Portals.Refresh()
+	end)
+	groups:SetPoint('TOPLEFT')
 end

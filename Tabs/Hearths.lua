@@ -1,14 +1,13 @@
-﻿local _, PH = ...
+local _, PH = ...
 
-PH.HearthsTab = {}
-
-function PH.HearthsTab.Build(parent)
-    PH.BuildToyTab(PH.HearthsTab, parent, {
-        key = "hearths",
-        store = "customHearths",
-        items = PH.HearthItems,
-        toys = PH.HearthToys,
-        searchText = "Search hearthstones...",
-        addText = "Add custom hearthstone",
-    })
-end
+-- store is where the ones you add yourself are saved
+PH.Tabs.Hearths = {
+	label = 'Hearths',
+	name = 'hearths',
+	store = 'customHearths',
+	items = PH.HearthItems,
+	toys = PH.HearthToys,
+	searchHint = 'Search hearthstones...',
+	addHint = 'Add custom hearthstone',
+	Build = PH.BuildToyTab,
+}

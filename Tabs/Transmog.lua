@@ -1,14 +1,14 @@
-﻿local _, PH = ...
+local _, PH = ...
 
-PH.TransmogTab = {}
-
-function PH.TransmogTab.Build(parent)
-    PH.BuildToyTab(PH.TransmogTab, parent, {
-        key = "transmog",
-        store = "customToys",
-        items = {},
-        toys = PH.TransmogToys,
-        searchText = "Search transmog toys...",
-        addText = "Add custom toy",
-    })
-end
+-- toys only in here, no items
+PH.Tabs.Transmog = {
+	label = 'Transmog',
+	settingLabel = 'Transmog toys',
+	name = 'transmog',
+	store = 'customToys',
+	items = {},
+	toys = PH.TransmogToys,
+	searchHint = 'Search transmog toys...',
+	addHint = 'Add custom toy',
+	Build = PH.BuildToyTab,
+}
