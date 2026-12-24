@@ -17,26 +17,28 @@ local Group = { label = 'M+', settingLabel = 'M+ (party & alt keys)' }
 PH.Tabs.Group = Group
 Group.OnToggle = PH.WatchMyKey
 
-local portalByDungeon = {}
+local portalByDungeon
 local partyKeys = {}
 PH.partyKeys = partyKeys
 
-local function FindPortal(dungeon)
-	local wanted = dungeon:lower()
-	local close
-	for _, portal in ipairs(PH.AllPortals()) do
-		local name = portal.name:lower()
-		if name == wanted then return portal end
-		-- our list says Stonevault, the key says The Stonevault
-		if wanted:find(name, 1, true) or name:find(wanted, 1, true) then close = close or portal end
+-- by the name the game gives the key, so it works in every language
+local function PortalsByDungeon()
+	local byDungeon = {}
+	for _, group in ipairs(PH.PortalGroups) do
+		for _, portal in ipairs(group.portals) do
+			for _, mapID in ipairs(portal.keys or {}) do
+				local dungeon = C_ChallengeMode.GetMapUIInfo(mapID)
+				if dungeon then byDungeon[dungeon] = portal end
+			end
+		end
 	end
-	return close
+	return byDungeon
 end
 
 function PH.DungeonSpell(dungeon)
-	if portalByDungeon[dungeon] == nil then portalByDungeon[dungeon] = FindPortal(dungeon) or false end
+	portalByDungeon = portalByDungeon or PortalsByDungeon()
 	local portal = portalByDungeon[dungeon]
-	return portal and PH.PortalSpell(portal) or nil
+	return portal and PH.PortalSpell(portal)
 end
 
 local AskForKeys = PH.Throttle(1, function()
