@@ -109,6 +109,12 @@ function PH.RecordUse(entry, id)
 	recents[MOST_RECENTS + 1] = nil
 end
 
+-- two people in the group can have the same name, the realm tells them apart
+function PH.FullName(unit)
+	local name, realm = UnitName(unit)
+	return realm and realm ~= '' and name .. '-' .. realm or name
+end
+
 function PH.OwnKey()
 	local mapID = C_MythicPlus.GetOwnedKeystoneChallengeMapID()
 	local dungeon = mapID and C_ChallengeMode.GetMapUIInfo(mapID)

@@ -55,7 +55,7 @@ LibKeystone.Register(PH, function(level, mapID, _, sender, channel)
 
 	-- 0 is no key, -1 is somebody hiding theirs
 	local dungeon = level > 0 and C_ChallengeMode.GetMapUIInfo(mapID)
-	partyKeys[sender:match('^[^-]+')] = dungeon and { level = level, dungeon = dungeon } or nil
+	partyKeys[sender] = dungeon and { level = level, dungeon = dungeon } or nil
 	if Group.RefreshSoon then Group.RefreshSoon() end
 end)
 
@@ -84,7 +84,7 @@ end
 local function KeyOf(unit)
 	if UnitIsUnit(unit, 'player') then return PH.OwnKey() end
 
-	local key = partyKeys[UnitName(unit)]
+	local key = partyKeys[PH.FullName(unit)]
 	if key then return key.level, key.dungeon end
 end
 

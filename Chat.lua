@@ -12,7 +12,7 @@ local function GroupNames()
 	local names = {}
 	local unit = IsInRaid() and 'raid' or 'party'
 	for number = 1, GetNumGroupMembers() do
-		local name = UnitName(unit .. number)
+		local name = PH.FullName(unit .. number)
 		if name then names[name] = true end
 	end
 	return names
