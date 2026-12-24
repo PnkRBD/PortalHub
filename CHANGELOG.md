@@ -1,3 +1,15 @@
+# 2.5
+
+- Casting a portal or hearthstone now fills the row you clicked, with the seconds left on it.
+- Added Anguish Incarnate to the transmog toys. It comes with 12.2.
+- Teleports for the keys in your group show up in every language now, and for dungeons that are split in two for Mythic+.
+- Keys from people on other realms no longer get mixed up with someone who has the same name.
+- The add toy search finds every toy you own, even with filters set in your toy box.
+- Starred mage cities no longer show up again under Recently Used.
+- Fixed an error when the window closed in the middle of a cast.
+- The window is a bit lighter.
+- Cleaned up and rewrote the code.
+
 # 2.4
 
 - Added Wood-Cursed Hearthstone.
