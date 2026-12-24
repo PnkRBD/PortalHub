@@ -6,6 +6,8 @@ local Colors = UI.Colors
 local ROW_STEP = 36
 local MOST_RESULTS = 50
 
+local owned = {}
+
 local Result = {}
 
 function Result:SetEntry(toy)
@@ -67,17 +69,50 @@ local function FindByID(id, listed)
 	return { { id = id, name = name, icon = icon } }
 end
 
+local function OwnedToys()
+	local toys = {}
+	for index = 1, C_ToyBox.GetNumFilteredToys() do
+		local id = C_ToyBox.GetToyFromIndex(index)
+		if PlayerHasToy(id) then toys[#toys + 1] = id end
+	end
+	return toys
+end
+
+local function CheckedFilters(count, IsChecked)
+	local checked = {}
+	for index = 1, count do checked[index] = IsChecked(index) end
+	return checked
+end
+
+-- the game only lists what the toy box filters let through, so open them all,
+-- read it, and put them back how they were
+local function ReadOwnedToys()
+	local collected, unusable = C_ToyBox.GetCollectedShown(), C_ToyBox.GetUnusableShown()
+	local sources = CheckedFilters(C_PetJournal.GetNumPetSources(), C_ToyBox.IsSourceTypeFilterChecked)
+	local expansions = CheckedFilters(GetNumExpansions(), C_ToyBox.IsExpansionTypeFilterChecked)
+
+	C_ToyBox.SetCollectedShown(true)
+	C_ToyBox.SetUnusableShown(true)
+	C_ToyBox.SetAllSourceTypeFilters(true)
+	C_ToyBox.SetAllExpansionTypeFilters(true)
+	C_ToyBox.SetFilterString('')
+	owned = OwnedToys()
+
+	C_ToyBox.SetCollectedShown(collected)
+	C_ToyBox.SetUnusableShown(unusable)
+	for index, checked in ipairs(sources) do C_ToyBox.SetSourceTypeFilter(index, checked) end
+	for index, checked in ipairs(expansions) do C_ToyBox.SetExpansionTypeFilter(index, checked) end
+	-- no toy box until the collections have been opened once
+	C_ToyBox.SetFilterString(ToyBox and ToyBox.searchString or '')
+end
+
 local function FindByName(text, listed)
 	local wanted, found = text:lower(), {}
-	for index = 1, C_ToyBox.GetNumToys() do
-		-- -1 past the end, the toy box filters shorten the list
-		local id = C_ToyBox.GetToyFromIndex(index)
-		if id > 0 and PlayerHasToy(id) then
-			local _, name, icon = C_ToyBox.GetToyInfo(id)
-			-- no name until the game has loaded the item
-			if name and name:lower():find(wanted, 1, true) then
-				found[#found + 1] = { id = id, name = name, icon = icon, listed = listed[id] }
-			end
+	for _, id in ipairs(owned) do
+		local _, name, icon = C_ToyBox.GetToyInfo(id)
+		-- no name until the game has loaded the item
+		if name and name:lower():find(wanted, 1, true) then
+			found[#found + 1] = { id = id, name = name, icon = icon, listed = listed[id] }
 		end
 		if #found == MOST_RESULTS then break end
 	end
@@ -132,6 +167,7 @@ function PH.AddToyScreen(parent, store, OnDone)
 	end
 
 	screen:SetScript('OnShow', function()
+		ReadOwnedToys()
 		search.field:SetText('')
 		Search()
 		search.field:SetFocus()
